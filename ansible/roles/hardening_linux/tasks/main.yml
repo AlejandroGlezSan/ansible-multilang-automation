@@ -1,0 +1,19 @@
+---
+- name: Copiar script de hardening a servidores Linux
+  ansible.builtin.copy:
+    src: scripts/bash/fortress_hardening.sh
+    dest: /tmp/fortress_hardening.sh
+    mode: '0755'
+
+- name: Ejecutar script de hardening
+  ansible.builtin.shell: /tmp/fortress_hardening.sh
+  register: resultado
+
+- name: Mostrar resultado
+  ansible.builtin.debug:
+    var: resultado.stdout_lines
+
+- name: Limpiar script
+  ansible.builtin.file:
+    path: /tmp/fortress_hardening.sh
+    state: absent

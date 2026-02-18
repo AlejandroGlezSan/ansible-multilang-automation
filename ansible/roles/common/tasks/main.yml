@@ -1,0 +1,29 @@
+---
+- name: Actualizar caché de paquetes (Linux)
+  apt:
+    update_cache: yes
+    cache_valid_time: 3600
+  when: ansible_system == "Linux"
+
+- name: Instalar paquetes básicos (Linux)
+  apt:
+    name:
+      - htop
+      - curl
+      - git
+      - vim
+    state: present
+  when: ansible_system == "Linux"
+
+- name: Asegurar que el servicio NTP está corriendo (Linux)
+  service:
+    name: ntp
+    state: started
+    enabled: yes
+  when: ansible_system == "Linux"
+
+- name: Crear directorio temporal (Windows)
+  ansible.windows.win_file:
+    path: C:\Temp
+    state: directory
+  when: ansible_os_family == "Windows"

@@ -1,0 +1,311 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.gitignore
+ansible/ansible.cfg
+ansible/group_vars/all.yml
+ansible/inventory/production/hosts
+ansible/inventory/staging
+ansible/playbooks/site.yml
+ansible/roles/common/defaults/main.yml
+ansible/roles/common/handlers/main.yml
+ansible/roles/common/tasks/main.yml
+ansible/roles/common/vars/main.yml
+ansible/roles/hardening_linux/tasks/main.yml
+ansible/roles/hardening_windows/tasks/main.yml
+dashboard/index.html
+dashboard/script.js
+LICENSE
+README.md
+scripts/bash/backup.sh
+scripts/go/example.go
+scripts/java/HealthChecker.java
+scripts/powershell/Check-Services.ps1
+scripts/ruby/example.rb
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".gitignore">
+*.log
+*.pyc
+__pycache__/
+*.retry
+inventory/production/group_vars/all/vault.yml
+inventory/staging/group_vars/all/vault.yml
+.DS_Store
+</file>
+
+<file path="ansible/ansible.cfg">
+
+</file>
+
+<file path="ansible/group_vars/all.yml">
+
+</file>
+
+<file path="ansible/inventory/production/hosts">
+[webservers]
+web01 ansible_host=192.168.1.10
+web02 ansible_host=192.168.1.11
+
+[databases]
+db01 ansible_host=192.168.1.20
+
+[windows]
+win01 ansible_host=192.168.1.30 ansible_connection=winrm ansible_winrm_server_cert_validation=ignore
+
+[all:vars]
+ansible_user=admin
+ansible_ssh_private_key_file=~/.ssh/id_rsa
+</file>
+
+<file path="ansible/inventory/staging">
+
+</file>
+
+<file path="ansible/playbooks/site.yml">
+---
+- name: Aplicar configuración común a todos los servidores
+  hosts: all
+  roles:
+    - common
+
+- name: Hardening en servidores Linux
+  hosts: webservers:databases
+  roles:
+    - hardening_linux
+
+- name: Hardening en servidores Windows
+  hosts: windows
+  roles:
+    - hardening_windows
+</file>
+
+<file path="ansible/roles/common/defaults/main.yml">
+
+</file>
+
+<file path="ansible/roles/common/handlers/main.yml">
+
+</file>
+
+<file path="ansible/roles/common/tasks/main.yml">
+
+</file>
+
+<file path="ansible/roles/common/vars/main.yml">
+
+</file>
+
+<file path="ansible/roles/hardening_linux/tasks/main.yml">
+---
+- name: Copiar script de hardening a servidores Linux
+  ansible.builtin.copy:
+    src: fortress_hardening.sh
+    dest: /tmp/fortress_hardening.sh
+    mode: '0755'
+
+- name: Ejecutar script de hardening
+  ansible.builtin.shell: /tmp/fortress_hardening.sh
+  register: resultado
+
+- name: Mostrar resultado
+  ansible.builtin.debug:
+    var: resultado.stdout_lines
+
+- name: Limpiar script
+  ansible.builtin.file:
+    path: /tmp/fortress_hardening.sh
+    state: absent
+</file>
+
+<file path="ansible/roles/hardening_windows/tasks/main.yml">
+---
+- name: Copiar script de hardening a servidores Windows
+  ansible.windows.win_copy:
+    src: fortress_hardening.ps1
+    dest: C:\Temp\fortress_hardening.ps1
+
+- name: Ejecutar script de hardening en Windows
+  ansible.windows.win_shell: powershell.exe -ExecutionPolicy Bypass -File C:\Temp\fortress_hardening.ps1
+  register: resultado_win
+
+- name: Mostrar resultado Windows
+  ansible.builtin.debug:
+    var: resultado_win.stdout_lines
+
+- name: Limpiar script
+  ansible.windows.win_file:
+    path: C:\Temp\fortress_hardening.ps1
+    state: absent
+</file>
+
+<file path="dashboard/index.html">
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dashboard Monitorización</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Estado de servidores</h1>
+    <div id="status"></div>
+    <script src="script.js"></script>
+</body>
+</html>
+</file>
+
+<file path="dashboard/script.js">
+
+</file>
+
+<file path="LICENSE">
+
+</file>
+
+<file path="README.md">
+# 🚀 Ansible Multilang Automation
+
+Este repositorio muestra mi capacidad para combinar **Ansible** con múltiples lenguajes de programación en proyectos de automatización y administración de sistemas. Incluye ejemplos prácticos de hardening, monitorización y despliegue usando Bash, PowerShell, Java y desarrollo web.
+
+## 📂 Estructura
+
+- `inventory/` - Inventarios por entorno (production, staging).
+- `playbooks/` - Playbooks principales de Ansible.
+- `roles/` - Roles reutilizables:
+  - `common` - Tareas comunes (actualización, paquetes básicos).
+  - `hardening_linux` - Aplica hardening en Linux usando scripts Bash.
+  - `hardening_windows` - Aplica hardening en Windows usando PowerShell.
+- `scripts/` - Scripts auxiliares en Bash, PowerShell y Java.
+- `dashboard/` - Dashboard web ligero para monitorización (HTML/CSS/JS).
+- `docs/` - Documentación de arquitectura.
+
+## 🛠️ Tecnologías utilizadas
+
+- **Ansible** - Automatización de infraestructura.
+- **Bash** - Scripting para Linux.
+- **PowerShell** - Scripting para Windows.
+- **Java** - Herramienta de chequeo de salud.
+- **HTML/CSS/JavaScript** - Dashboard de visualización.
+
+## 🚦 Cómo usar
+
+1. Clona el repositorio.
+2. Configura los inventarios en `inventory/`.
+3. Ejecuta los playbooks:
+   ```bash
+   ansible-playbook -i inventory/production playbooks/site.yml
+   Los scripts individuales están en scripts/ y pueden ejecutarse manualmente.
+
+El dashboard puede desplegarse en cualquier servidor web estático.
+
+📌 Ejemplos destacados
+Hardening Linux: El rol hardening_linux ejecuta el script fortress_hardening.sh (heredado de mi proyecto anterior) para securizar servidores Debian/Ubuntu.
+
+Hardening Windows: El rol hardening_windows utiliza fortress_hardening.ps1 para aplicar configuraciones de seguridad en Windows.
+
+Chequeo Java: HealthChecker.java realiza pings a servicios y reporta estado.
+
+Dashboard: Interfaz web que consume una API (Node.js opcional) para mostrar métricas en tiempo real.
+
+## 📄 Licencia
+
+MIT
+</file>
+
+<file path="scripts/bash/backup.sh">
+#!/bin/bash
+# Script de backup incremental con rsync
+
+ORIGEN="/home/datos"
+DESTINO="/mnt/backup"
+FECHA=$(date +%Y%m%d)
+
+rsync -av --delete "$ORIGEN" "$DESTINO/backup_$FECHA"
+echo "Backup completado en $DESTINO/backup_$FECHA"
+</file>
+
+<file path="scripts/go/example.go">
+
+</file>
+
+<file path="scripts/java/HealthChecker.java">
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+public class HealthChecker {
+    public static void main(String[] args) {
+        String[] urls = {"http://localhost:80", "http://localhost:443"};
+        for (String url : urls) {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                System.out.println(url + " -> " + code);
+            } catch (Exception e) {
+                System.out.println(url + " -> ERROR: " + e.getMessage());
+            }
+        }
+    }
+}
+</file>
+
+<file path="scripts/powershell/Check-Services.ps1">
+# Comprueba servicios críticos en Windows
+$services = @("W3SVC", "MSSQLSERVER")
+foreach ($s in $services) {
+    $status = Get-Service -Name $s -ErrorAction SilentlyContinue
+    if ($status) {
+        Write-Host "$s : $($status.Status)"
+    } else {
+        Write-Host "$s : No encontrado"
+    }
+}
+</file>
+
+<file path="scripts/ruby/example.rb">
+
+</file>
+
+</files>

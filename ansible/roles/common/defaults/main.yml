@@ -1,0 +1,3 @@
+---
+# Variables por defecto (pueden ser sobrescritas)
+ntp_server: pool.ntp.org

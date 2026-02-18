@@ -1,0 +1,15 @@
+---
+- name: Aplicar configuración común a todos los servidores
+  hosts: all
+  roles:
+    - common
+
+- name: Hardening en servidores Linux
+  hosts: webservers:databases
+  roles:
+    - hardening_linux
+
+- name: Hardening en servidores Windows
+  hosts: windows
+  roles:
+    - hardening_windows
