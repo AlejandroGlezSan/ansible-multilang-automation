@@ -2,38 +2,6 @@
 
 Este repositorio muestra mi capacidad para combinar **Ansible** con múltiples lenguajes de programación en proyectos de automatización y administración de sistemas. Incluye ejemplos prácticos de hardening, monitorización, backups y chequeo de servicios usando **Bash**, **PowerShell**, **Java**, **Go**, **Ruby** y un dashboard web ligero.
 
-## 📂 Estructura del proyecto
-.
-├── ansible/ # Automatización con Ansible
-│ ├── ansible.cfg # Configuración global
-│ ├── group_vars/ # Variables por grupo
-│ ├── inventory/ # Inventarios por entorno (production, staging)
-│ ├── playbooks/ # Playbooks principales
-│ └── roles/ # Roles reutilizables
-│ ├── common/ # Tareas comunes (actualización, paquetes básicos)
-│ ├── hardening_linux/ # Hardening para Linux (ejecuta script Bash)
-│ └── hardening_windows/ # Hardening para Windows (ejecuta script PowerShell)
-├── dashboard/ # Dashboard web estático para monitorización
-│ ├── index.html
-│ ├── style.css
-│ └── script.js
-├── scripts/ # Scripts auxiliares en varios lenguajes
-│ ├── bash/
-│ │ ├── backup.sh # Backup incremental con rsync
-│ │ └── fortress_hardening.sh # Hardening para Linux (heredado)
-│ ├── powershell/
-│ │ ├── Check-Services.ps1 # Comprueba servicios críticos en Windows
-│ │ └── fortress_hardening.ps1 # Hardening para Windows
-│ ├── java/
-│ │ └── HealthChecker.java # Chequea disponibilidad de servicios HTTP
-│ ├── go/
-│ │ └── example.go # Ejemplo básico en Go
-│ └── ruby/
-│ └── example.rb # Ejemplo básico en Ruby
-├── .gitignore
-├── LICENSE
-└── README.md
-
 
 ## 🛠️ Tecnologías utilizadas
 
