@@ -1,0 +1,2369 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.gitignore
+.vagrant/rgloader/loader.rb
+ansible/ansible.cfg
+ansible/group_vars/all.yml
+ansible/inventory/production/hosts
+ansible/inventory/staging/hosts
+ansible/playbooks/site.yml
+ansible/roles/common/defaults/main.yml
+ansible/roles/common/handlers/main.yml
+ansible/roles/common/tasks/main.yml
+ansible/roles/common/vars/main.yml
+ansible/roles/hardening_linux/tasks/main.yml
+ansible/roles/hardening_windows/tasks/main.yml
+ansible/roles/monitoring/tasks/main.yml
+dashboard/index.html
+dashboard/script.js
+dashboard/style.css
+LICENSE
+README.md
+scripts/bash/backup.sh
+scripts/bash/fortress_hardening.sh
+scripts/bash/fortress_monitor.sh
+scripts/go/example.go
+scripts/java/HealthChecker.java
+scripts/powershell/Check-Services.ps1
+scripts/powershell/fortress_hardening.ps1
+scripts/powershell/fortress_monitor.ps1
+scripts/ruby/example.rb
+scripts/vagrant/configure-winrm.ps1
+Vagrantfile
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="ansible/roles/monitoring/tasks/main.yml">
+---
+- name: Desplegar fortress_monitor.sh en Linux
+  ansible.builtin.copy:
+    src: scripts/bash/fortress_monitor.sh
+    dest: /usr/local/bin/fortress_monitor.sh
+    mode: '0755'
+  when: ansible_system == "Linux"
+  become: yes
+  become_method: sudo
+
+- name: Crear cron job para monitorización en Linux
+  ansible.builtin.cron:
+    name: "Fortress Monitor - hourly check"
+    minute: "0"
+    hour: "*"
+    job: "/usr/local/bin/fortress_monitor.sh >> /var/log/fortress_monitor.log 2>&1"
+    user: "root"
+  when: ansible_system == "Linux"
+  become: yes
+  become_method: sudo
+
+- name: Desplegar fortress_monitor.ps1 en Windows
+  ansible.windows.win_copy:
+    src: scripts/powershell/fortress_monitor.ps1
+    dest: C:\Scripts\fortress_monitor.ps1
+  when: ansible_os_family == "Windows"
+
+- name: Crear tarea programada para monitorización en Windows
+  ansible.windows.win_scheduled_task:
+    name: "Fortress Monitor"
+    description: "Fortress Monitoring - Hourly system metrics check"
+    actions:
+      - path: "powershell.exe"
+        arguments: "-ExecutionPolicy Bypass -File C:\\Scripts\\fortress_monitor.ps1"
+    triggers:
+      - type: time
+        at: "00:00"
+        frequency: hourly
+    enabled: yes
+    state: present
+    logon_type: service_account
+    username: "SYSTEM"
+  when: ansible_os_family == "Windows"
+</file>
+
+<file path="scripts/bash/fortress_monitor.sh">
+#!/bin/bash
+# =================================================================
+# Project: Fortress Monitoring v1.0
+# Author: Alejandro González Santana
+# Purpose: Real-time system monitoring with alerting and export capabilities
+# Features:
+#   - CPU, RAM, Disk, Network, Services monitoring
+#   - Watch mode: continuous monitoring every 60s
+#   - JSON y HTML export
+#   - Log to /var/log/fortress_monitor.log
+# =================================================================
+
+# Colores para output
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+LOGFILE="/var/log/fortress_monitor.log"
+WATCH_MODE=false
+EXPORT_JSON=false
+EXPORT_HTML=false
+
+# ─────────────────────────────────────────────
+# Configuración de umbrales
+# ─────────────────────────────────────────────
+THRESHOLD_CPU=85
+THRESHOLD_RAM=85
+THRESHOLD_DISK=85
+WATCH_INTERVAL=60
+SERVICES_TO_CHECK=("ssh" "ufw" "fail2ban" "clamav-freshclam" "auditd" "cron")
+
+# ─────────────────────────────────────────────
+# Parseo de argumentos
+# ─────────────────────────────────────────────
+for arg in "$@"; do
+    case $arg in
+        --watch)
+            WATCH_MODE=true
+            shift
+            ;;
+        --json)
+            EXPORT_JSON=true
+            shift
+            ;;
+        --html)
+            EXPORT_HTML=true
+            shift
+            ;;
+        --help|-h)
+            echo "Uso: $0 [--watch] [--json] [--html] [--help]"
+            echo ""
+            echo "  --watch   Modo continuo: ejecuta monitorización cada 60 segundos."
+            echo "  --json    Exporta reporte a /tmp/fortress_monitor_report.json"
+            echo "  --html    Exporta reporte a /tmp/fortress_monitor_report.html"
+            echo "  --help    Muestra esta ayuda."
+            exit 0
+            ;;
+    esac
+done
+
+# ─────────────────────────────────────────────
+# Funciones base
+# ─────────────────────────────────────────────
+log() {
+    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    echo -e "$timestamp - $1" >> "$LOGFILE"
+    echo -e "$1"
+}
+
+get_alert_level() {
+    local value=$1
+    local threshold=$2
+    if (( $(echo "$value >= $threshold" | bc -l) )); then
+        echo "CRIT"
+    elif (( $(echo "$value >= $(($threshold - 20))" | bc -l) )); then
+        echo "WARN"
+    else
+        echo "OK"
+    fi
+}
+
+color_for_level() {
+    local level=$1
+    case "$level" in
+        OK)   echo "$GREEN" ;;
+        WARN) echo "$YELLOW" ;;
+        CRIT) echo "$RED" ;;
+        *)    echo "$NC" ;;
+    esac
+}
+
+# ─────────────────────────────────────────────
+# Función principal de monitorización
+# ─────────────────────────────────────────────
+run_monitor() {
+    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    local hostname=$(hostname)
+    local alert_count=0
+
+    log "${GREEN}[+] Iniciando monitorización en $timestamp${NC}"
+    log "${GREEN}════════════════════════════════════════════════════${NC}"
+
+    # ─────────────────────────────────────────────
+    # 1. CPU
+    # ─────────────────────────────────────────────
+    log "${GREEN}[+] Sección 1: Monitorización de CPU${NC}"
+    local cpu_usage=$(top -bn1 | grep "Cpu(s)" | awk '{print int($2)}')
+    local cpu_level=$(get_alert_level "$cpu_usage" "$THRESHOLD_CPU")
+    local cpu_color=$(color_for_level "$cpu_level")
+    
+    if [ "$cpu_level" != "OK" ]; then
+        ((alert_count++))
+    fi
+    log "${cpu_color}    CPU: $cpu_usage% [$cpu_level]${NC}"
+
+    # ─────────────────────────────────────────────
+    # 2. RAM
+    # ─────────────────────────────────────────────
+    log "${GREEN}[+] Sección 2: Monitorización de RAM${NC}"
+    local ram_info=$(free -m | grep Mem)
+    local ram_total=$(echo $ram_info | awk '{print $2}')
+    local ram_used=$(echo $ram_info | awk '{print $3}')
+    local ram_percent=$((ram_used * 100 / ram_total))
+    local ram_level=$(get_alert_level "$ram_percent" "$THRESHOLD_RAM")
+    local ram_color=$(color_for_level "$ram_level")
+    
+    if [ "$ram_level" != "OK" ]; then
+        ((alert_count++))
+    fi
+    log "${ram_color}    RAM: $ram_used MB / $ram_total MB ($ram_percent%) [$ram_level]${NC}"
+
+    # ─────────────────────────────────────────────
+    # 3. Disco
+    # ─────────────────────────────────────────────
+    log "${GREEN}[+] Sección 3: Monitorización de Disco${NC}"
+    local disk_issues=0
+    df -h | awk 'NR>1 {print $1, $5, $6}' | while read disk percent mount; do
+        local disk_num=${percent%\%}
+        local disk_level=$(get_alert_level "$disk_num" "$THRESHOLD_DISK")
+        local disk_color=$(color_for_level "$disk_level")
+        if [ "$disk_level" != "OK" ]; then
+            disk_issues=$((disk_issues + 1))
+        fi
+        log "${disk_color}    $mount: $percent [$disk_level]${NC}"
+    done
+
+    # ─────────────────────────────────────────────
+    # 4. Red
+    # ─────────────────────────────────────────────
+    log "${GREEN}[+] Sección 4: Monitorización de Red${NC}"
+    if [ -f /proc/net/dev ]; then
+        awk 'NR>2 {print $1, $2, $10}' /proc/net/dev | while read iface recv sent; do
+            iface=${iface%:}
+            if [ "$recv" != "0" ] || [ "$sent" != "0" ]; then
+                log "    $iface: RX=$recv bytes, TX=$sent bytes"
+            fi
+        done
+    fi
+
+    # ─────────────────────────────────────────────
+    # 5. Servicios
+    # ─────────────────────────────────────────────
+    log "${GREEN}[+] Sección 5: Estado de Servicios${NC}"
+    for service in "${SERVICES_TO_CHECK[@]}"; do
+        if systemctl is-active --quiet "$service" 2>/dev/null; then
+            log "${GREEN}    $service: UP${NC}"
+        else
+            log "${RED}    $service: DOWN${NC}"
+            ((alert_count++))
+        fi
+    done
+
+    # ─────────────────────────────────────────────
+    # 6. Resumen
+    # ─────────────────────────────────────────────
+    log "${GREEN}════════════════════════════════════════════════════${NC}"
+    log "${GREEN}[+] Resumen de Alertas${NC}"
+    log "${YELLOW}[*] Total de alertas activas: $alert_count${NC}"
+    log "${GREEN}════════════════════════════════════════════════════${NC}"
+
+    # ─────────────────────────────────────────────
+    # Exportar JSON
+    # ─────────────────────────────────────────────
+    if [ "$EXPORT_JSON" = true ]; then
+        cat > /tmp/fortress_monitor_report.json <<EOF
+{
+  "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "hostname": "$hostname",
+  "cpu": {
+    "percent": $cpu_usage,
+    "threshold": $THRESHOLD_CPU,
+    "status": "$cpu_level"
+  },
+  "ram": {
+    "used_mb": $ram_used,
+    "total_mb": $ram_total,
+    "percent": $ram_percent,
+    "threshold": $THRESHOLD_RAM,
+    "status": "$ram_level"
+  },
+  "alert_count": $alert_count
+}
+EOF
+        log "${GREEN}[+] Reporte JSON exportado a /tmp/fortress_monitor_report.json${NC}"
+    fi
+
+    # ─────────────────────────────────────────────
+    # Exportar HTML
+    # ─────────────────────────────────────────────
+    if [ "$EXPORT_HTML" = true ]; then
+        cat > /tmp/fortress_monitor_report.html <<EOF
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fortress Monitor Report - $hostname</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        h1 { color: #333; }
+        table { border-collapse: collapse; width: 100%; background: white; margin-top: 20px; }
+        th { background: #333; color: white; padding: 10px; text-align: left; }
+        td { padding: 10px; border-bottom: 1px solid #ddd; }
+        .ok { background: #90EE90; }
+        .warn { background: #FFD700; }
+        .crit { background: #FF6B6B; }
+        .timestamp { color: #666; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+    <h1>Fortress Monitor Report</h1>
+    <p><strong>Servidor:</strong> $hostname</p>
+    <p><strong>Fecha:</strong> <span class="timestamp">$(date '+%Y-%m-%d %H:%M:%S')</span></p>
+    
+    <table>
+        <tr>
+            <th>Métrica</th>
+            <th>Valor</th>
+            <th>Estado</th>
+        </tr>
+        <tr>
+            <td>CPU</td>
+            <td>$cpu_usage%</td>
+            <td class="$(echo $cpu_level | tr '[:upper:]' '[:lower:]')">$cpu_level</td>
+        </tr>
+        <tr>
+            <td>RAM</td>
+            <td>$ram_percent% ($ram_used MB / $ram_total MB)</td>
+            <td class="$(echo $ram_level | tr '[:upper:]' '[:lower:]')">$ram_level</td>
+        </tr>
+    </table>
+    
+    <p><strong>Total Alertas:</strong> $alert_count</p>
+</body>
+</html>
+EOF
+        log "${GREEN}[+] Reporte HTML exportado a /tmp/fortress_monitor_report.html${NC}"
+    fi
+}
+
+# ─────────────────────────────────────────────
+# Bucle principal (watch mode)
+# ─────────────────────────────────────────────
+if [ "$WATCH_MODE" = true ]; then
+    log "${CYAN}[*] Modo WATCH activado. Ejecutando cada $WATCH_INTERVAL segundos...${NC}"
+    while true; do
+        clear
+        run_monitor
+        sleep "$WATCH_INTERVAL"
+    done
+else
+    run_monitor
+fi
+</file>
+
+<file path="scripts/powershell/fortress_monitor.ps1">
+<#
+.SYNOPSIS
+    Fortress Monitoring para Windows (PowerShell) v1.0
+.DESCRIPTION
+    Monitorización en tiempo real de CPU, RAM, Disco, Red y Servicios en Windows.
+    Incluye exportación a JSON y HTML, y modo watch continuo.
+.NOTES
+    Autor: Alejandro González Santana
+    Versión: 1.0
+#>
+
+param(
+    [switch]$Watch,
+    [switch]$Json,
+    [switch]$Html
+)
+
+# ─────────────────────────────────────────────
+# Configuración inicial
+# ─────────────────────────────────────────────
+$GREEN    = "Green"
+$YELLOW   = "Yellow"
+$RED      = "Red"
+$CYAN     = "Cyan"
+
+$LOGFILE  = "C:\ProgramData\fortress_monitor.log"
+
+# Umbrales configurables
+$ThresholdCPU   = 85
+$ThresholdRAM   = 85
+$ThresholdDisk  = 85
+$WatchInterval  = 60
+$ServicesToCheck = @("W3SVC", "WinDefend", "EventLog", "wuauserv", "Schedule")
+
+$AlertCount = 0
+
+# ─────────────────────────────────────────────
+# Funciones base
+# ─────────────────────────────────────────────
+function Write-Log {
+    param([string]$Message, [string]$Color = "White")
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    "$timestamp - $Message" | Out-File -FilePath $LOGFILE -Append -Encoding UTF8
+    Write-Host $Message -ForegroundColor $Color
+}
+
+function Get-AlertLevel {
+    param($Value, $Threshold)
+    if ($Value -ge $Threshold) {
+        return "CRIT"
+    } elseif ($Value -ge ($Threshold - 20)) {
+        return "WARN"
+    } else {
+        return "OK"
+    }
+}
+
+function Get-ColorForLevel {
+    param($Level)
+    switch ($Level) {
+        "OK"   { return $GREEN }
+        "WARN" { return $YELLOW }
+        "CRIT" { return $RED }
+        default { return "White" }
+    }
+}
+
+# ─────────────────────────────────────────────
+# Función principal de monitorización
+# ─────────────────────────────────────────────
+function Invoke-Monitoring {
+    param([bool]$ExportJson = $false, [bool]$ExportHtml = $false)
+    
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $hostname  = [System.Environment]::MachineName
+    $AlertCount = 0
+
+    Write-Log "[+] Iniciando monitorización en $timestamp" $GREEN
+    Write-Log "════════════════════════════════════════════════════" $GREEN
+
+    # ─────────────────────────────────────────────
+    # 1. CPU
+    # ─────────────────────────────────────────────
+    Write-Log "[+] Sección 1: Monitorización de CPU" $GREEN
+    $cpu = Get-CimInstance Win32_Processor | Select-Object -ExpandProperty LoadPercentage
+    if ($null -eq $cpu) { $cpu = 0 }
+    $cpuLevel = Get-AlertLevel $cpu $ThresholdCPU
+    $cpuColor = Get-ColorForLevel $cpuLevel
+    
+    if ($cpuLevel -ne "OK") { $AlertCount++ }
+    Write-Log "    CPU: $cpu% [$cpuLevel]" $cpuColor
+
+    # ─────────────────────────────────────────────
+    # 2. RAM
+    # ─────────────────────────────────────────────
+    Write-Log "[+] Sección 2: Monitorización de RAM" $GREEN
+    $os = Get-CimInstance Win32_OperatingSystem
+    $ramTotal = $os.TotalVisibleMemorySize / 1MB
+    $ramFree  = $os.FreePhysicalMemory / 1MB
+    $ramUsed  = $ramTotal - $ramFree
+    $ramPercent = [math]::Round(($ramUsed / $ramTotal) * 100, 2)
+    $ramLevel = Get-AlertLevel $ramPercent $ThresholdRAM
+    $ramColor = Get-ColorForLevel $ramLevel
+    
+    if ($ramLevel -ne "OK") { $AlertCount++ }
+    Write-Log "    RAM: $([math]::Round($ramUsed, 2)) MB / $([math]::Round($ramTotal, 2)) MB ($ramPercent%) [$ramLevel]" $ramColor
+
+    # ─────────────────────────────────────────────
+    # 3. Disco
+    # ─────────────────────────────────────────────
+    Write-Log "[+] Sección 3: Monitorización de Disco" $GREEN
+    $drives = Get-PSDrive -PSProvider FileSystem
+    foreach ($drive in $drives) {
+        if ($null -ne $drive.Used -and $null -ne $drive.Provider) {
+            $total = $drive.Used + $drive.Free
+            if ($total -gt 0) {
+                $diskPercent = [math]::Round(($drive.Used / $total) * 100, 2)
+                $diskLevel = Get-AlertLevel $diskPercent $ThresholdDisk
+                $diskColor = Get-ColorForLevel $diskLevel
+                
+                if ($diskLevel -ne "OK") { $AlertCount++ }
+                Write-Log "    $($drive.Name): $diskPercent% [$diskLevel]" $diskColor
+            }
+        }
+    }
+
+    # ─────────────────────────────────────────────
+    # 4. Red
+    # ─────────────────────────────────────────────
+    Write-Log "[+] Sección 4: Monitorización de Red" $GREEN
+    $adapters = Get-NetAdapterStatistics | Where-Object { $_.ReceivedBytes -gt 0 -or $_.SentBytes -gt 0 }
+    foreach ($adapter in $adapters) {
+        Write-Log "    $($adapter.Name): RX=$($adapter.ReceivedBytes) bytes, TX=$($adapter.SentBytes) bytes" $CYAN
+    }
+
+    # ─────────────────────────────────────────────
+    # 5. Servicios
+    # ─────────────────────────────────────────────
+    Write-Log "[+] Sección 5: Estado de Servicios" $GREEN
+    foreach ($service in $ServicesToCheck) {
+        $svc = Get-Service -Name $service -ErrorAction SilentlyContinue
+        if ($null -ne $svc) {
+            if ($svc.Status -eq "Running") {
+                Write-Log "    $service`: UP" $GREEN
+            } else {
+                Write-Log "    $service`: DOWN" $RED
+                $AlertCount++
+            }
+        }
+    }
+
+    # ─────────────────────────────────────────────
+    # 6. Resumen
+    # ─────────────────────────────────────────────
+    Write-Log "════════════════════════════════════════════════════" $GREEN
+    Write-Log "[+] Resumen de Alertas" $GREEN
+    Write-Log "[*] Total de alertas activas: $AlertCount" $YELLOW
+    Write-Log "════════════════════════════════════════════════════" $GREEN
+
+    # ─────────────────────────────────────────────
+    # Exportar JSON
+    # ─────────────────────────────────────────────
+    if ($ExportJson) {
+        $jsonReport = @{
+            timestamp  = (Get-Date -u -Format "o")
+            hostname   = $hostname
+            cpu        = @{
+                percent   = $cpu
+                threshold = $ThresholdCPU
+                status    = $cpuLevel
+            }
+            ram        = @{
+                used_mb   = [math]::Round($ramUsed, 2)
+                total_mb  = [math]::Round($ramTotal, 2)
+                percent   = $ramPercent
+                threshold = $ThresholdRAM
+                status    = $ramLevel
+            }
+            alert_count = $AlertCount
+        } | ConvertTo-Json
+        
+        $jsonReport | Out-File -FilePath "C:\Temp\fortress_monitor_report.json" -Encoding UTF8 -Force
+        Write-Log "[+] Reporte JSON exportado a C:\Temp\fortress_monitor_report.json" $GREEN
+    }
+
+    # ─────────────────────────────────────────────
+    # Exportar HTML
+    # ─────────────────────────────────────────────
+    if ($ExportHtml) {
+        $htmlCpuStatus = $cpuLevel.ToLower()
+        $htmlRamStatus = $ramLevel.ToLower()
+        
+        $htmlReport = @"
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fortress Monitor Report - $hostname</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        h1 { color: #333; }
+        table { border-collapse: collapse; width: 100%; background: white; margin-top: 20px; }
+        th { background: #333; color: white; padding: 10px; text-align: left; }
+        td { padding: 10px; border-bottom: 1px solid ddd; }
+        .ok { background: #90EE90; }
+        .warn { background: #FFD700; }
+        .crit { background: #FF6B6B; color: white; }
+        .timestamp { color: #666; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+    <h1>Fortress Monitor Report</h1>
+    <p><strong>Servidor:</strong> $hostname</p>
+    <p><strong>Fecha:</strong> <span class="timestamp">$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')</span></p>
+    
+    <table>
+        <tr>
+            <th>Métrica</th>
+            <th>Valor</th>
+            <th>Estado</th>
+        </tr>
+        <tr>
+            <td>CPU</td>
+            <td>$cpu%</td>
+            <td class="$htmlCpuStatus">$cpuLevel</td>
+        </tr>
+        <tr>
+            <td>RAM</td>
+            <td>$ramPercent% ($([math]::Round($ramUsed, 2)) MB / $([math]::Round($ramTotal, 2)) MB)</td>
+            <td class="$htmlRamStatus">$ramLevel</td>
+        </tr>
+    </table>
+    
+    <p><strong>Total Alertas:</strong> $AlertCount</p>
+</body>
+</html>
+"@
+        $htmlReport | Out-File -FilePath "C:\Temp\fortress_monitor_report.html" -Encoding UTF8 -Force
+        Write-Log "[+] Reporte HTML exportado a C:\Temp\fortress_monitor_report.html" $GREEN
+    }
+}
+
+# ─────────────────────────────────────────────
+# Bucle principal (watch mode)
+# ─────────────────────────────────────────────
+if ($Watch) {
+    Write-Log "[*] Modo WATCH activado. Ejecutando cada $WatchInterval segundos..." $CYAN
+    while ($true) {
+        Clear-Host
+        Invoke-Monitoring -ExportJson $Json -ExportHtml $Html
+        Start-Sleep -Seconds $WatchInterval
+    }
+} else {
+    Invoke-Monitoring -ExportJson $Json -ExportHtml $Html
+}
+</file>
+
+<file path=".gitignore">
+*.log
+*.pyc
+__pycache__/
+*.retry
+inventory/production/group_vars/all/vault.yml
+inventory/staging/group_vars/all/vault.yml
+.DS_Store
+</file>
+
+<file path=".vagrant/rgloader/loader.rb">
+# Copyright (c) HashiCorp, Inc.
+# SPDX-License-Identifier: BUSL-1.1
+
+# This file loads the proper rgloader/loader.rb file that comes packaged
+# with Vagrant so that encoded files can properly run with Vagrant.
+
+if ENV["VAGRANT_INSTALLER_EMBEDDED_DIR"]
+  require File.expand_path(
+    "rgloader/loader", ENV["VAGRANT_INSTALLER_EMBEDDED_DIR"])
+else
+  raise "Encoded files can't be read outside of the Vagrant installer."
+end
+</file>
+
+<file path="ansible/ansible.cfg">
+
+</file>
+
+<file path="ansible/group_vars/all.yml">
+---
+# Variables globales para todos los hosts
+ansible_user: admin
+ansible_ssh_private_key_file: ~/.ssh/id_rsa
+ntp_server: pool.ntp.org
+</file>
+
+<file path="ansible/inventory/production/hosts">
+[webservers]
+web01 ansible_host=192.168.1.10
+web02 ansible_host=192.168.1.11
+
+[databases]
+db01 ansible_host=192.168.1.20
+
+[windows]
+win01 ansible_host=192.168.1.30 ansible_connection=winrm ansible_winrm_server_cert_validation=ignore
+
+[all:vars]
+ansible_user=admin
+ansible_ssh_private_key_file=~/.ssh/id_rsa
+</file>
+
+<file path="ansible/inventory/staging/hosts">
+[webservers]
+staging-web01 ansible_host=10.0.0.10
+staging-web02 ansible_host=10.0.0.11
+
+[databases]
+staging-db01 ansible_host=10.0.0.20
+
+[windows]
+staging-win01 ansible_host=10.0.0.30 ansible_connection=winrm ansible_winrm_server_cert_validation=ignore
+
+[all:vars]
+ansible_user=admin
+ansible_ssh_private_key_file=~/.ssh/id_rsa
+</file>
+
+<file path="ansible/playbooks/site.yml">
+---
+- name: Aplicar configuración común a todos los servidores
+  hosts: all
+  roles:
+    - common
+
+- name: Hardening en servidores Linux
+  hosts: webservers:databases
+  roles:
+    - hardening_linux
+
+- name: Hardening en servidores Windows
+  hosts: windows
+  roles:
+    - hardening_windows
+
+- name: Desplegar monitorización en todos los servidores
+  hosts: all
+  roles:
+    - monitoring
+</file>
+
+<file path="ansible/roles/common/defaults/main.yml">
+---
+# Variables por defecto (pueden ser sobrescritas)
+ntp_server: pool.ntp.org
+</file>
+
+<file path="ansible/roles/common/handlers/main.yml">
+---
+# Handlers vacíos (por si se necesitan en el futuro)
+</file>
+
+<file path="ansible/roles/common/tasks/main.yml">
+---
+- name: Actualizar caché de paquetes (Linux)
+  apt:
+    update_cache: yes
+    cache_valid_time: 3600
+  when: ansible_system == "Linux"
+
+- name: Instalar paquetes básicos (Linux)
+  apt:
+    name:
+      - htop
+      - curl
+      - git
+      - vim
+    state: present
+  when: ansible_system == "Linux"
+
+- name: Asegurar que el servicio NTP está corriendo (Linux)
+  service:
+    name: ntp
+    state: started
+    enabled: yes
+  when: ansible_system == "Linux"
+
+- name: Crear directorio temporal (Windows)
+  ansible.windows.win_file:
+    path: C:\Temp
+    state: directory
+  when: ansible_os_family == "Windows"
+</file>
+
+<file path="ansible/roles/common/vars/main.yml">
+---
+# Variables específicas del rol (tienen prioridad alta)
+# Vacío por ahora
+</file>
+
+<file path="ansible/roles/hardening_linux/tasks/main.yml">
+---
+- name: Copiar script de hardening a servidores Linux
+  ansible.builtin.copy:
+    src: scripts/bash/fortress_hardening.sh
+    dest: /tmp/fortress_hardening.sh
+    mode: '0755'
+  become: yes
+  become_method: sudo
+
+- name: Ejecutar script de hardening
+  ansible.builtin.shell: /tmp/fortress_hardening.sh
+  register: resultado
+  become: yes
+  become_method: sudo
+
+- name: Mostrar resultado
+  ansible.builtin.debug:
+    var: resultado.stdout_lines
+  become: yes
+  become_method: sudo
+
+- name: Limpiar script
+  ansible.builtin.file:
+    path: /tmp/fortress_hardening.sh
+    state: absent
+  become: yes
+  become_method: sudo
+</file>
+
+<file path="ansible/roles/hardening_windows/tasks/main.yml">
+---
+- name: Copiar script de hardening a servidores Windows
+  ansible.windows.win_copy:
+    src: scripts/powershell/fortress_hardening.ps1
+    dest: C:\Temp\fortress_hardening.ps1
+
+- name: Ejecutar script de hardening en Windows
+  ansible.windows.win_shell: powershell.exe -ExecutionPolicy Bypass -File C:\Temp\fortress_hardening.ps1
+  register: resultado_win
+
+- name: Mostrar resultado Windows
+  ansible.builtin.debug:
+    var: resultado_win.stdout_lines
+
+- name: Reiniciar si el hardening aplicó cambios en TLS/SCHANNEL
+  ansible.windows.win_reboot:
+    reboot_timeout: 600
+    reason: "Fortress Hardening: reinicio necesario para aplicar cambios TLS/SCHANNEL"
+  when: "'Hardening v3.0 completado' in (resultado_win.stdout_lines | default([]))"
+
+- name: Limpiar script
+  ansible.windows.win_file:
+    path: C:\Temp\fortress_hardening.ps1
+    state: absent
+</file>
+
+<file path="dashboard/index.html">
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard de Monitorización</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>📊 Estado de los servidores</h1>
+    <table id="server-table">
+        <thead>
+            <tr>
+                <th>Servidor</th>
+                <th>IP</th>
+                <th>Servicio</th>
+                <th>Estado</th>
+                <th>Último chequeo</th>
+            </tr>
+        </thead>
+        <tbody id="server-tbody">
+            <!-- Los datos se cargan con JavaScript -->
+        </tbody>
+    </table>
+
+    <h2>📈 Métricas de recursos</h2>
+    <table id="metrics-table">
+        <thead>
+            <tr>
+                <th>Servidor</th>
+                <th>CPU %</th>
+                <th>RAM %</th>
+                <th>Disco %</th>
+                <th>Estado</th>
+            </tr>
+        </thead>
+        <tbody id="metrics-tbody">
+            <!-- Los datos de métricas se cargan con JavaScript -->
+        </tbody>
+    </table>
+    <script src="script.js"></script>
+</body>
+</html>
+</file>
+
+<file path="dashboard/script.js">
+// Datos simulados de los servidores
+const servers = [
+    { name: 'web01', ip: '192.168.1.10', service: 'HTTP', status: 'up', lastCheck: '2026-02-20 10:30' },
+    { name: 'web02', ip: '192.168.1.11', service: 'HTTPS', status: 'up', lastCheck: '2026-02-20 10:31' },
+    { name: 'db01', ip: '192.168.1.20', service: 'MySQL', status: 'down', lastCheck: '2026-02-20 10:29' },
+    { name: 'win01', ip: '192.168.1.30', service: 'RDP', status: 'up', lastCheck: '2026-02-20 10:32' }
+];
+
+// Datos simulados de métricas de recursos
+const metrics = [
+    { server: 'web01', cpu: 42, ram: 65, disk: 72 },
+    { server: 'web02', cpu: 38, ram: 58, disk: 68 },
+    { server: 'db01', cpu: 78, ram: 88, disk: 45 },
+    { server: 'win01', cpu: 25, ram: 42, disk: 55 }
+];
+
+// Función para determinar el nivel de alerta
+function getMetricStatus(cpu, ram, disk) {
+    const threshold = 85;
+    const warningThreshold = 65;
+    
+    if (cpu >= threshold || ram >= threshold || disk >= threshold) {
+        return 'crit';
+    } else if (cpu >= warningThreshold || ram >= warningThreshold || disk >= warningThreshold) {
+        return 'warn';
+    }
+    return 'ok';
+}
+
+function loadTable() {
+    const tbody = document.getElementById('server-tbody');
+    tbody.innerHTML = '';
+    servers.forEach(s => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td>${s.name}</td>
+            <td>${s.ip}</td>
+            <td>${s.service}</td>
+            <td class="${s.status === 'up' ? 'status-up' : 'status-down'}">${s.status.toUpperCase()}</td>
+            <td>${s.lastCheck}</td>
+        `;
+        tbody.appendChild(row);
+    });
+}
+
+function loadMetrics() {
+    const tbody = document.getElementById('metrics-tbody');
+    tbody.innerHTML = '';
+    metrics.forEach(m => {
+        const status = getMetricStatus(m.cpu, m.ram, m.disk);
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td>${m.server}</td>
+            <td class="metric-${m.cpu >= 85 ? 'crit' : m.cpu >= 65 ? 'warn' : 'ok'}">${m.cpu}%</td>
+            <td class="metric-${m.ram >= 85 ? 'crit' : m.ram >= 65 ? 'warn' : 'ok'}">${m.ram}%</td>
+            <td class="metric-${m.disk >= 85 ? 'crit' : m.disk >= 65 ? 'warn' : 'ok'}">${m.disk}%</td>
+            <td class="status-${status}">${status.toUpperCase()}</td>
+        `;
+        tbody.appendChild(row);
+    });
+}
+
+window.onload = function() {
+    loadTable();
+    loadMetrics();
+};
+</file>
+
+<file path="dashboard/style.css">
+body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    background-color: #f4f4f4;
+    color: #333;
+}
+h1 {
+    text-align: center;
+    color: #2c3e50;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+    background-color: #fff;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+}
+th, td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+th {
+    background-color: #3498db;
+    color: white;
+}
+tr:hover {
+    background-color: #f5f5f5;
+}
+.status-up {
+    color: green;
+    font-weight: bold;
+}
+.status-down {
+    color: red;
+    font-weight: bold;
+}
+.status-ok {
+    background-color: #90EE90;
+    color: #003300;
+    font-weight: bold;
+}
+.status-warn {
+    background-color: #FFD700;
+    color: #663300;
+    font-weight: bold;
+}
+.status-crit {
+    background-color: #FF6B6B;
+    color: white;
+    font-weight: bold;
+}
+.metric-ok {
+    background-color: #E8F8E8;
+    color: #003300;
+    font-weight: bold;
+}
+.metric-warn {
+    background-color: #FFF8DC;
+    color: #663300;
+    font-weight: bold;
+}
+.metric-crit {
+    background-color: #FFE4E4;
+    color: #990000;
+    font-weight: bold;
+}
+</file>
+
+<file path="LICENSE">
+MIT License
+
+Copyright (c) 2026 Alejandro González Santana
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</file>
+
+<file path="scripts/bash/backup.sh">
+#!/bin/bash
+# Script de backup incremental con rsync
+
+ORIGEN="/home/datos"
+DESTINO="/mnt/backup"
+FECHA=$(date +%Y%m%d)
+
+rsync -av --delete "$ORIGEN" "$DESTINO/backup_$FECHA"
+echo "Backup completado en $DESTINO/backup_$FECHA"
+</file>
+
+<file path="scripts/bash/fortress_hardening.sh">
+#!/bin/bash
+# =================================================================
+# Project: Zero-Touch Server Hardening v3.0
+# Author: Alejandro González Santana
+# Purpose: Comprehensive automated security baseline for Linux.
+# Mejoras v3.0:
+#   - Modo --dry-run: previsualiza cambios sin aplicarlos
+#   - Hardening SSH completo: cifrados, MACs y KexAlgorithms modernos
+#   - Gestión de usuarios privilegiados: auditoría sudo + auditd
+# =================================================================
+
+# Colores para output
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+CYAN='\033[0;36m'
+NC='\033[0m'
+
+LOGFILE="/var/log/fortress_hardening.log"
+DRY_RUN=false
+
+# ─────────────────────────────────────────────
+# Parseo de argumentos
+# ─────────────────────────────────────────────
+for arg in "$@"; do
+    case $arg in
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --help|-h)
+            echo "Uso: $0 [--dry-run]"
+            echo ""
+            echo "  --dry-run   Muestra los cambios que se aplicarían sin ejecutar nada."
+            echo "  --help      Muestra esta ayuda."
+            exit 0
+            ;;
+    esac
+done
+
+# ─────────────────────────────────────────────
+# Funciones base
+# ─────────────────────────────────────────────
+log() {
+    echo -e "$1" | tee -a "$LOGFILE"
+}
+
+# Ejecuta un comando o lo simula según el modo
+run() {
+    if [ "$DRY_RUN" = true ]; then
+        log "${CYAN}[DRY-RUN] Ejecutaría: $*${NC}"
+    else
+        eval "$@" >> "$LOGFILE" 2>&1
+    fi
+}
+
+# Escribe en un archivo o simula según el modo
+write_file() {
+    local file="$1"
+    local content="$2"
+    if [ "$DRY_RUN" = true ]; then
+        log "${CYAN}[DRY-RUN] Escribiría en $file:${NC}"
+        echo "$content" | sed 's/^/    /'
+    else
+        echo "$content" > "$file"
+    fi
+}
+
+append_file() {
+    local file="$1"
+    local content="$2"
+    if [ "$DRY_RUN" = true ]; then
+        log "${CYAN}[DRY-RUN] Añadiría a $file:${NC}"
+        echo "$content" | sed 's/^/    /'
+    else
+        echo "$content" >> "$file"
+    fi
+}
+
+# ─────────────────────────────────────────────
+# Verificaciones previas
+# ─────────────────────────────────────────────
+if [[ $EUID -ne 0 ]]; then
+   log "${RED}[!] Este script debe ejecutarse como root.${NC}"
+   exit 1
+fi
+
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}╔══════════════════════════════════════════════════╗${NC}"
+    log "${CYAN}║         MODO DRY-RUN: sin cambios reales         ║${NC}"
+    log "${CYAN}╚══════════════════════════════════════════════════╝${NC}"
+fi
+
+log "${GREEN}[+] Iniciando protocolo de Hardening v3.0...${NC}"
+
+# ─────────────────────────────────────────────
+# Detección de distribución y gestor de paquetes
+# ─────────────────────────────────────────────
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+    case "$ID" in
+        ubuntu|debian)
+            PM_UPDATE="apt-get update -y"
+            PM_UPGRADE="apt-get upgrade -y"
+            PM_INSTALL="apt-get install -y"
+            ;;
+        centos|rhel|fedora)
+            if command -v dnf >/dev/null 2>&1; then
+                PM_UPDATE="dnf makecache"
+                PM_UPGRADE="dnf upgrade -y"
+                PM_INSTALL="dnf install -y"
+            else
+                PM_UPDATE="yum makecache"
+                PM_UPGRADE="yum update -y"
+                PM_INSTALL="yum install -y"
+            fi
+            ;;
+        *)
+            log "${YELLOW}[!] Distro $ID desconocida, usando apt-get como fallback.${NC}"
+            PM_UPDATE="apt-get update -y"
+            PM_UPGRADE="apt-get upgrade -y"
+            PM_INSTALL="apt-get install -y"
+            ;;
+    esac
+else
+    log "${YELLOW}[!] /etc/os-release no encontrado; asumimos Debian/Ubuntu.${NC}"
+    PM_UPDATE="apt-get update -y"
+    PM_UPGRADE="apt-get upgrade -y"
+    PM_INSTALL="apt-get install -y"
+fi
+
+log "${YELLOW}[*] Utilizando gestor de paquetes: ${PM_UPDATE%% *}${NC}"
+
+# ─────────────────────────────────────────────
+# Backup de configuraciones importantes
+# ─────────────────────────────────────────────
+backup_dir="/root/hardening_backup_$(date +%Y%m%d_%H%M%S)"
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] Crearía backup en $backup_dir${NC}"
+else
+    mkdir -p "$backup_dir"
+    log "${YELLOW}[*] Creando backup en $backup_dir${NC}"
+    cp -r /etc/ssh /etc/fail2ban /etc/ufw /etc/sysctl.conf "$backup_dir" 2>/dev/null
+    cp /etc/sudoers "$backup_dir/sudoers.bak" 2>/dev/null
+fi
+
+# ─────────────────────────────────────────────
+# 1. Actualización de seguridad
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Actualizando repositorios y aplicando parches...${NC}"
+run "$PM_UPDATE"
+run "$PM_UPGRADE"
+
+# ─────────────────────────────────────────────
+# 2. Instalación de paquetes esenciales
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Instalando herramientas de seguridad...${NC}"
+run "$PM_INSTALL fail2ban ufw clamav clamav-daemon unattended-upgrades apt-listchanges auditd audispd-plugins"
+
+# ─────────────────────────────────────────────
+# 3. Actualizaciones automáticas de seguridad
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Configurando unattended-upgrades...${NC}"
+write_file "/etc/apt/apt.conf.d/50unattended-upgrades" \
+'Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-security";
+    "${distro_id}ESMApps:${distro_codename}-apps-security";
+    "${distro_id}ESM:${distro_codename}-infra-security";
+};
+Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";'
+
+write_file "/etc/apt/apt.conf.d/20auto-upgrades" \
+'APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::AutocleanInterval "7";
+APT::Periodic::Unattended-Upgrade "1";'
+
+# ─────────────────────────────────────────────
+# 4. Firewall (UFW)
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Configurando firewall UFW...${NC}"
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] ufw default deny incoming${NC}"
+    log "${CYAN}[DRY-RUN] ufw default allow outgoing${NC}"
+    log "${CYAN}[DRY-RUN] ufw allow ssh / http / https${NC}"
+    log "${CYAN}[DRY-RUN] ufw enable${NC}"
+else
+    ufw --force disable
+    ufw default deny incoming
+    ufw default allow outgoing
+    ufw allow ssh
+    ufw allow http
+    ufw allow https
+    echo "y" | ufw enable >> "$LOGFILE" 2>&1
+    ufw status verbose | tee -a "$LOGFILE"
+fi
+
+# ─────────────────────────────────────────────
+# 5. Hardening de SSH (MEJORADO)
+#    - Cifrados, MACs y KexAlgorithms modernos
+#    - Eliminación de algoritmos obsoletos
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Reforzando configuración de SSH (cifrados modernos)...${NC}"
+
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] Aplicaría las siguientes directivas en /etc/ssh/sshd_config:${NC}"
+    cat <<'EOF' | sed 's/^/    /'
+PermitRootLogin no
+PasswordAuthentication no
+ChallengeResponseAuthentication no
+UsePAM yes
+X11Forwarding no
+MaxAuthTries 3
+ClientAliveInterval 300
+ClientAliveCountMax 2
+LoginGraceTime 30
+AllowAgentForwarding no
+AllowTcpForwarding no
+PermitEmptyPasswords no
+Protocol 2
+# Algoritmos modernos (NUEVO v3.0):
+KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp521,ecdh-sha2-nistp384,ecdh-sha2-nistp256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+EOF
+else
+    cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+
+    # Directivas básicas
+    sed -i 's/^#*PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+    sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+    sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config
+    sed -i 's/^#*UsePAM.*/UsePAM yes/' /etc/ssh/sshd_config
+    sed -i 's/^#*X11Forwarding.*/X11Forwarding no/' /etc/ssh/sshd_config
+
+    # Añadir directivas si no existen
+    grep -q "^MaxAuthTries"           /etc/ssh/sshd_config || echo "MaxAuthTries 3"           >> /etc/ssh/sshd_config
+    grep -q "^ClientAliveInterval"    /etc/ssh/sshd_config || echo "ClientAliveInterval 300"  >> /etc/ssh/sshd_config
+    grep -q "^ClientAliveCountMax"    /etc/ssh/sshd_config || echo "ClientAliveCountMax 2"    >> /etc/ssh/sshd_config
+    grep -q "^LoginGraceTime"         /etc/ssh/sshd_config || echo "LoginGraceTime 30"        >> /etc/ssh/sshd_config
+    grep -q "^AllowAgentForwarding"   /etc/ssh/sshd_config || echo "AllowAgentForwarding no"  >> /etc/ssh/sshd_config
+    grep -q "^AllowTcpForwarding"     /etc/ssh/sshd_config || echo "AllowTcpForwarding no"    >> /etc/ssh/sshd_config
+    grep -q "^PermitEmptyPasswords"   /etc/ssh/sshd_config || echo "PermitEmptyPasswords no"  >> /etc/ssh/sshd_config
+    grep -q "^Protocol"               /etc/ssh/sshd_config || echo "Protocol 2"               >> /etc/ssh/sshd_config
+
+    # ── Algoritmos criptográficos modernos (NUEVO v3.0) ──────────────────
+    # Eliminar entradas antiguas si existen y añadir las nuevas
+    sed -i '/^KexAlgorithms/d' /etc/ssh/sshd_config
+    sed -i '/^Ciphers/d'       /etc/ssh/sshd_config
+    sed -i '/^MACs/d'          /etc/ssh/sshd_config
+
+    cat >> /etc/ssh/sshd_config <<'SSHEOF'
+
+# ── Criptografía moderna (v3.0) ──────────────────────────────────────────
+# Intercambio de claves: solo curvas elípticas y DH grupos grandes
+KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp521,ecdh-sha2-nistp384,ecdh-sha2-nistp256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+# Cifrados: solo AEAD (autenticados y cifrados) o CTR con AES >= 128 bits
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+# MACs: solo variantes ETM (encrypt-then-MAC) con SHA-2
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+SSHEOF
+
+    systemctl restart sshd >> "$LOGFILE" 2>&1
+    log "${GREEN}[+] SSH reforzado con algoritmos modernos.${NC}"
+fi
+
+# ─────────────────────────────────────────────
+# 6. Fail2Ban
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Configurando Fail2Ban con múltiples jails...${NC}"
+run "systemctl enable fail2ban"
+
+write_file "/etc/fail2ban/jail.local" \
+'[DEFAULT]
+bantime = 1h
+findtime = 10m
+maxretry = 5
+ignoreip = 127.0.0.1/8 ::1
+destemail = root@localhost
+sender = root@localhost
+action = %(action_mwl)s
+
+[sshd]
+enabled = true
+port = ssh
+filter = sshd
+logpath = /var/log/auth.log
+maxretry = 3
+
+[sshd-ddos]
+enabled = true
+port = ssh
+filter = sshd-ddos
+logpath = /var/log/auth.log
+maxretry = 5
+
+[recidive]
+enabled = true
+logpath = /var/log/fail2ban.log
+banaction = %(banaction_allports)s
+bantime = 1d
+findtime = 1d
+maxretry = 3'
+
+if [ "$DRY_RUN" = false ]; then
+    for service in apache nginx proftpd vsftpd dovecot postfix; do
+        if systemctl list-unit-files | grep -q "$service"; then
+            cat >> /etc/fail2ban/jail.local <<EOF
+
+[$service]
+enabled = true
+port = $service
+logpath = /var/log/$service/*.log
+EOF
+        fi
+    done
+    systemctl restart fail2ban >> "$LOGFILE" 2>&1
+else
+    log "${CYAN}[DRY-RUN] Detectaría servicios activos y añadiría sus jails automáticamente.${NC}"
+fi
+
+# ─────────────────────────────────────────────
+# 7. Hardening del kernel (sysctl)
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Aplicando parámetros seguros al kernel...${NC}"
+append_file "/etc/sysctl.d/99-hardening.conf" \
+'# Protección contra IP spoofing
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+# Ignorar redirecciones ICMP
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+# Ignorar peticiones ICMP de router
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+# Habilitar protección contra SYN flood
+net.ipv4.tcp_syncookies = 1
+# Deshabilitar source routing
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = 0
+# Log de paquetes marcianos
+net.ipv4.conf.all.log_martians = 1
+# Ignorar peticiones ICMP echo broadcast
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+# Ignorar respuestas ICMP bogus
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+# Aumentar rango de puertos efímeros
+net.ipv4.ip_local_port_range = 32768 65535
+# Reducir timeouts
+net.ipv4.tcp_fin_timeout = 30
+net.ipv4.tcp_tw_reuse = 1'
+
+run "sysctl -p /etc/sysctl.d/99-hardening.conf"
+
+# ─────────────────────────────────────────────
+# 8. ClamAV
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Configurando ClamAV y actualizando firmas...${NC}"
+if [ "$DRY_RUN" = false ]; then
+    systemctl stop clamav-freshclam
+    freshclam --quiet >> "$LOGFILE" 2>&1
+    systemctl start clamav-freshclam
+    systemctl enable clamav-freshclam
+    mkdir -p /quarantine /var/log/clamav
+fi
+
+write_file "/usr/local/bin/clamav_daily_scan.sh" \
+'#!/bin/bash
+LOGFILE="/var/log/clamav/daily_scan.log"
+SCAN_DIR="/home /var/www /tmp /var/tmp"
+EMAIL="root@localhost"
+echo "$(date) - Iniciando escaneo de ClamAV" >> "$LOGFILE"
+/usr/bin/clamscan -r $SCAN_DIR --quiet --log="$LOGFILE" --move=/quarantine
+if [ $? -ne 0 ]; then
+    echo "Se encontraron amenazas. Revisa $LOGFILE" | mail -s "ClamAV Alert" $EMAIL
+fi'
+
+run "chmod +x /usr/local/bin/clamav_daily_scan.sh"
+
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] Añadiría cron diario a las 2am para ClamAV.${NC}"
+else
+    echo "0 2 * * * root /usr/local/bin/clamav_daily_scan.sh" > /etc/cron.d/clamav_daily
+fi
+
+# ─────────────────────────────────────────────
+# 9. Permisos de archivos críticos
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Ajustando permisos en archivos sensibles...${NC}"
+run "chmod 600 /etc/shadow"
+run "chmod 600 /etc/gshadow"
+run "chmod 644 /etc/passwd"
+run "chmod 644 /etc/group"
+run "chmod 640 /var/log/auth.log"
+run "chmod 640 /var/log/syslog"
+run "chown root:adm /var/log/auth.log /var/log/syslog"
+
+# ─────────────────────────────────────────────
+# 10. Gestión de usuarios privilegiados + auditd (NUEVO v3.0)
+# ─────────────────────────────────────────────
+log "${GREEN}[+] Auditando usuarios con privilegios sudo...${NC}"
+
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] Listaría usuarios con acceso sudo:${NC}"
+    log "${CYAN}[DRY-RUN]   getent group sudo | cut -d: -f4${NC}"
+    log "${CYAN}[DRY-RUN] Verificaría configuración de sudoers (requiretty, log_output).${NC}"
+    log "${CYAN}[DRY-RUN] Instalaría y activaría auditd con reglas para:${NC}"
+    log "${CYAN}[DRY-RUN]   - Uso de sudo (execve)${NC}"
+    log "${CYAN}[DRY-RUN]   - Cambios en /etc/passwd, /etc/shadow, /etc/sudoers${NC}"
+    log "${CYAN}[DRY-RUN]   - Escalada de privilegios${NC}"
+else
+    # ── 10a. Informe de usuarios sudo actuales ────────────────────────────
+    log "${YELLOW}[*] Usuarios con acceso sudo actualmente:${NC}"
+    sudo_users=$(getent group sudo | cut -d: -f4)
+    if [ -z "$sudo_users" ]; then
+        log "${YELLOW}    (ninguno en grupo sudo)${NC}"
+    else
+        echo "    $sudo_users" | tr ',' '\n' | while read u; do
+            log "${YELLOW}    - $u${NC}"
+        done
+    fi
+    log "${YELLOW}[*] Entradas en sudoers con privilegios completos:${NC}"
+    grep -v '^#' /etc/sudoers | grep 'ALL=(ALL' | tee -a "$LOGFILE" | sed 's/^/    /'
+
+    # ── 10b. Hardening de sudoers ─────────────────────────────────────────
+    # Registrar todos los comandos ejecutados via sudo
+    grep -q "^Defaults.*log_output"  /etc/sudoers || echo "Defaults   log_output"        >> /etc/sudoers
+    grep -q "^Defaults.*logfile"     /etc/sudoers || echo 'Defaults   logfile="/var/log/sudo.log"' >> /etc/sudoers
+    grep -q "^Defaults.*requiretty"  /etc/sudoers || echo "Defaults   requiretty"         >> /etc/sudoers
+    grep -q "^Defaults.*use_pty"     /etc/sudoers || echo "Defaults   use_pty"            >> /etc/sudoers
+    chmod 640 /var/log/sudo.log 2>/dev/null || touch /var/log/sudo.log && chmod 640 /var/log/sudo.log
+    log "${GREEN}[+] sudoers configurado con log_output, requiretty y use_pty.${NC}"
+
+    # ── 10c. auditd: reglas de auditoría de privilegios ──────────────────
+    systemctl enable auditd >> "$LOGFILE" 2>&1
+    systemctl start  auditd >> "$LOGFILE" 2>&1
+
+    cat > /etc/audit/rules.d/99-hardening.rules <<'AUDITEOF'
+# ── Reglas de auditoría fortress_hardening v3.0 ──────────────────────────
+
+# Cambios en archivos de autenticación y usuarios
+-w /etc/passwd   -p wa -k identity
+-w /etc/shadow   -p wa -k identity
+-w /etc/group    -p wa -k identity
+-w /etc/gshadow  -p wa -k identity
+-w /etc/sudoers  -p wa -k sudoers_changes
+-w /etc/sudoers.d/ -p wa -k sudoers_changes
+
+# Uso de sudo y su (escalada de privilegios)
+-w /usr/bin/sudo -p x -k privilege_escalation
+-w /usr/bin/su   -p x -k privilege_escalation
+
+# Ejecuciones con setuid/setgid
+-a always,exit -F arch=b64 -S execve -C uid!=euid -F euid=0 -k setuid_exec
+-a always,exit -F arch=b32 -S execve -C uid!=euid -F euid=0 -k setuid_exec
+
+# Cambios en claves SSH
+-w /root/.ssh -p wa -k root_ssh
+-w /home      -p wa -k user_ssh_keys
+
+# Cargas de módulos del kernel
+-w /sbin/insmod  -p x -k modules
+-w /sbin/rmmod   -p x -k modules
+-w /sbin/modprobe -p x -k modules
+
+# Hacer las reglas inmutables (requiere reboot para cambiarlas)
+-e 2
+AUDITEOF
+
+    augenrules --load >> "$LOGFILE" 2>&1
+    log "${GREEN}[+] auditd configurado y reglas cargadas.${NC}"
+fi
+
+# ─────────────────────────────────────────────
+# Función: verificación post-hardening
+# ─────────────────────────────────────────────
+verify_post_hardening() {
+    log "${GREEN}[+] Iniciando verificación post-hardening...${NC}"
+    local ok=0
+
+    if grep -q '^PasswordAuthentication no' /etc/ssh/sshd_config; then
+        log "    SSH PasswordAuthentication no: ✅"
+    else
+        log "    SSH PasswordAuthentication no: ❌"
+        ok=1
+    fi
+
+    if ufw status | grep -q 'Status: active'; then
+        log "    UFW activo: ✅"
+    else
+        log "    UFW activo: ❌"
+        ok=1
+    fi
+
+    if systemctl is-active --quiet fail2ban; then
+        log "    Fail2Ban corriendo: ✅"
+    else
+        log "    Fail2Ban corriendo: ❌"
+        ok=1
+    fi
+
+    # añadir más comprobaciones según necesidad
+    if [ $ok -eq 0 ]; then
+        log "${GREEN}[+] Todas las comprobaciones pasaron.${NC}"
+    else
+        log "${RED}[!] Algunas comprobaciones fallaron. Revisa el log para detalles.${NC}"
+    fi
+}
+
+# ─────────────────────────────────────────────
+# Reporte final
+# ─────────────────────────────────────────────
+# Ejecutar verificación post-hardening solo en modo real
+if [ "$DRY_RUN" = false ]; then
+    verify_post_hardening
+fi
+
+log ""
+log "${GREEN}══════════════════════════════════════════════════${NC}"
+if [ "$DRY_RUN" = true ]; then
+    log "${CYAN}[DRY-RUN] Simulación completada. Ningún cambio fue aplicado.${NC}"
+    log "${CYAN}          Ejecuta sin --dry-run para aplicar el hardening.${NC}"
+else
+    log "${GREEN}[+] Hardening v3.0 completado. Sistema securizado.${NC}"
+    log "${YELLOW}[*] Log disponible en:   $LOGFILE${NC}"
+    log "${YELLOW}[*] Backups guardados en: $backup_dir${NC}"
+    log "${YELLOW}[*] Log sudo en:          /var/log/sudo.log${NC}"
+    log "${YELLOW}[*] Log auditd en:        /var/log/audit/audit.log${NC}"
+fi
+log "${GREEN}══════════════════════════════════════════════════${NC}"
+</file>
+
+<file path="scripts/go/example.go">
+package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("¡Hola desde Go!")
+
+    // Ejemplo de función
+    suma := sum(5, 3)
+    fmt.Printf("5 + 3 = %d\n", suma)
+
+    // Ejemplo de slice y range
+    numeros := []int{2, 4, 6, 8}
+    for i, v := range numeros {
+        fmt.Printf("Índice %d: %d\n", i, v)
+    }
+}
+
+func sum(a, b int) int {
+    return a + b
+}
+</file>
+
+<file path="scripts/java/HealthChecker.java">
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+public class HealthChecker {
+    public static void main(String[] args) {
+        String[] urls = {"http://localhost:80", "http://localhost:443"};
+        for (String url : urls) {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setRequestMethod("GET");
+                int code = conn.getResponseCode();
+                System.out.println(url + " -> " + code);
+            } catch (Exception e) {
+                System.out.println(url + " -> ERROR: " + e.getMessage());
+            }
+        }
+    }
+}
+</file>
+
+<file path="scripts/powershell/Check-Services.ps1">
+# Comprueba servicios críticos en Windows
+$services = @("W3SVC", "MSSQLSERVER")
+foreach ($s in $services) {
+    $status = Get-Service -Name $s -ErrorAction SilentlyContinue
+    if ($status) {
+        Write-Host "$s : $($status.Status)"
+    } else {
+        Write-Host "$s : No encontrado"
+    }
+}
+</file>
+
+<file path="scripts/powershell/fortress_hardening.ps1">
+<#
+.SYNOPSIS
+    Zero-Touch Server Hardening para Windows (PowerShell) v3.0
+.DESCRIPTION
+    Automatiza la configuración de seguridad esencial en sistemas Windows.
+    Incluye idempotencia y reversión automática en caso de error crítico.
+    Requiere ejecución como Administrador.
+
+    Mejoras v3.0:
+      - Modo -DryRun: previsualiza cambios sin aplicarlos
+      - Hardening de protocolos criptográficos TLS/SCHANNEL (equivalente SSH ciphers)
+      - Gestión de usuarios privilegiados: auditoría de admins locales + política de auditoría extendida
+.NOTES
+    Autor: Alejandro González Santana
+    Versión: 3.0
+#>
+
+#Requires -RunAsAdministrator
+
+param(
+    [switch]$DryRun
+)
+
+# ─────────────────────────────────────────────
+# Configuración inicial
+# ─────────────────────────────────────────────
+$GREEN  = "Green"
+$YELLOW = "Yellow"
+$RED    = "Red"
+$CYAN   = "Cyan"
+
+$LOGFILE       = "C:\ProgramData\fortress_hardening.log"
+# Inicializar por seguridad para evitar referencias nulas en rollback
+$backupDir     = ""
+$ROLLBACK_NEEDED = $false
+
+# ─────────────────────────────────────────────
+# Funciones base
+# ─────────────────────────────────────────────
+function Write-Log {
+    param([string]$Message, [string]$Color = "White")
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    "$timestamp - $Message" | Out-File -FilePath $LOGFILE -Append
+    Write-Host $Message -ForegroundColor $Color
+}
+
+# Ejecuta un bloque de código o muestra qué haría en DryRun
+function Invoke-Step {
+    param(
+        [string]$Description,
+        [scriptblock]$Action
+    )
+    if ($DryRun) {
+        Write-Log "[DRY-RUN] Ejecutaría: $Description" $CYAN
+    } else {
+        try {
+            & $Action
+        } catch {
+            Write-Log "[!] Error en paso '$Description': $_" $RED
+            throw
+        }
+    }
+}
+
+function Invoke-Rollback {
+    Write-Log "[!] ¡Error crítico! Iniciando reversión desde backup..." $RED
+    if (Test-Path $backupDir) {
+        secedit /configure /db "$env:TEMP\rollback.sdb" /cfg "$backupDir\security_policy.inf" /quiet 2>&1 | Out-Null
+        netsh advfirewall import "$backupDir\firewall.wfw" | Out-Null
+        reg import "$backupDir\rdp.reg" 2>&1 | Out-Null
+        Write-Log "[+] Reversión completada. Revise el sistema manualmente." $YELLOW
+    } else {
+        Write-Log "[!] No se encontró backup. No se puede revertir." $RED
+    }
+    exit 1
+}
+
+$ErrorActionPreference = "Stop"
+trap {
+    Write-Log "[!] Error inesperado: $_" $RED
+    if ($ROLLBACK_NEEDED) { Invoke-Rollback }
+    exit 1
+}
+
+# ─────────────────────────────────────────────
+# Inicio
+# ─────────────────────────────────────────────
+if ($DryRun) {
+    Write-Log "╔══════════════════════════════════════════════════╗" $CYAN
+    Write-Log "║         MODO DRY-RUN: sin cambios reales         ║" $CYAN
+    Write-Log "╚══════════════════════════════════════════════════╝" $CYAN
+}
+
+Write-Log "[+] Iniciando protocolo de Hardening para Windows (v3.0)..." $GREEN
+Write-Log "[*] Ejecutando como Administrador." $YELLOW
+
+# ─────────────────────────────────────────────
+# Backup de configuraciones
+# ─────────────────────────────────────────────
+$backupDir = "C:\HardeningBackup_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+
+if ($DryRun) {
+    Write-Log "[DRY-RUN] Crearía backup en $backupDir (policy, firewall, RDP, SCHANNEL)" $CYAN
+} else {
+    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    Write-Log "[*] Creando backup en $backupDir" $YELLOW
+    secedit /export /cfg "$backupDir\security_policy.inf" | Out-Null
+    netsh advfirewall export "$backupDir\firewall.wfw" | Out-Null
+    reg export "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server" "$backupDir\rdp.reg" /y 2>&1 | Out-Null
+    # Backup de claves SCHANNEL
+    reg export "HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL" "$backupDir\schannel.reg" /y 2>&1 | Out-Null
+}
+
+$ROLLBACK_NEEDED = $true
+
+# ─────────────────────────────────────────────
+# 1. Actualizaciones de Windows
+# ─────────────────────────────────────────────
+Write-Log "[+] Buscando e instalando actualizaciones de seguridad..." $GREEN
+Invoke-Step "Instalar actualizaciones via PSWindowsUpdate" {
+    if (Get-Module -ListAvailable -Name PSWindowsUpdate) {
+        Import-Module PSWindowsUpdate
+        $updates = Get-WUList
+        if ($updates) {
+            Install-WindowsUpdate -MicrosoftUpdate -AcceptAll -AutoReboot:$false | Out-File -FilePath $LOGFILE -Append
+        } else {
+            Write-Log "[*] No hay actualizaciones pendientes." $YELLOW
+        }
+    } else {
+        Write-Log "[!] PSWindowsUpdate no instalado. Gestión manual requerida." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 2. Firewall de Windows
+# ─────────────────────────────────────────────
+Write-Log "[+] Configurando Firewall de Windows..." $GREEN
+
+Invoke-Step "Configurar perfiles de firewall a Block/Allow" {
+    $currentProfile = Get-NetFirewallProfile -Profile Domain | Select-Object -ExpandProperty DefaultInboundAction
+    if ($currentProfile -ne "Block") {
+        netsh advfirewall reset | Out-Null
+        Set-NetFirewallProfile -Profile Domain,Public,Private -DefaultInboundAction Block -DefaultOutboundAction Allow
+        Write-Log "[*] Perfiles configurados a Block/Allow." $GREEN
+    } else {
+        Write-Log "[*] Firewall ya configurado correctamente." $YELLOW
+    }
+}
+
+$rules = @(
+    @{Name="Allow RDP"; Port=3389},
+    @{Name="Allow HTTP"; Port=80},
+    @{Name="Allow HTTPS"; Port=443}
+)
+
+foreach ($rule in $rules) {
+    Invoke-Step "Añadir regla firewall: $($rule.Name)" {
+        if (-not (Get-NetFirewallRule -DisplayName $rule.Name -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName $rule.Name -Direction Inbound -Protocol TCP -LocalPort $rule.Port -Action Allow | Out-Null
+            Write-Log "[*] Regla $($rule.Name) añadida." $GREEN
+        } else {
+            Write-Log "[*] Regla $($rule.Name) ya existe." $YELLOW
+        }
+    }
+}
+
+Invoke-Step "Añadir regla ICMP" {
+    if (-not (Get-NetFirewallRule -DisplayName "Allow ICMP (ping)" -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName "Allow ICMP (ping)" -Protocol ICMPv4 -IcmpType 8 -Direction Inbound -Action Allow | Out-Null
+    } else {
+        Write-Log "[*] Regla ICMP ya existe." $YELLOW
+    }
+}
+
+Invoke-Step "Deshabilitar regla SMB entrante" {
+    $smbRule = Get-NetFirewallRule -DisplayName "File and Printer Sharing (SMB-In)" -ErrorAction SilentlyContinue |
+               Where-Object { $_.Enabled -eq $true }
+    if ($smbRule) {
+        Disable-NetFirewallRule -DisplayName "File and Printer Sharing (SMB-In)" | Out-Null
+        Write-Log "[*] Regla SMB deshabilitada." $GREEN
+    } else {
+        Write-Log "[*] Regla SMB ya está deshabilitada." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 3. Hardening de RDP
+# ─────────────────────────────────────────────
+Write-Log "[+] Reforzando seguridad de RDP..." $GREEN
+Invoke-Step "Activar NLA en RDP" {
+    $nla = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" `
+           -Name "UserAuthentication" -ErrorAction SilentlyContinue
+    if ($nla.UserAuthentication -ne 1) {
+        Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp" `
+                         -Name "UserAuthentication" -Value 1
+        Write-Log "[*] NLA activada." $GREEN
+    } else {
+        Write-Log "[*] NLA ya está activada." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 4. Política de bloqueo de cuentas
+# ─────────────────────────────────────────────
+Write-Log "[+] Configurando política de bloqueo de cuentas..." $GREEN
+Invoke-Step "Aplicar política: 5 intentos, bloqueo 30 min" {
+    $currentLockout = net accounts | Select-String "Lockout threshold"
+    if ($currentLockout -notmatch "5") {
+        $seceditContent = @"
+[System Access]
+LockoutBadCount = 5
+ResetLockoutCount = 30
+LockoutDuration = 30
+"@
+        $seceditContent | Out-File -FilePath "$env:TEMP\lockout.inf" -Encoding ascii
+        secedit /configure /db "$env:TEMP\lockout.sdb" /cfg "$env:TEMP\lockout.inf" /quiet | Out-Null
+        Write-Log "[*] Política aplicada: 5 intentos, bloqueo 30 min." $GREEN
+    } else {
+        Write-Log "[*] Política ya configurada." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 5. Windows Defender
+# ─────────────────────────────────────────────
+Write-Log "[+] Configurando Windows Defender..." $GREEN
+Invoke-Step "Actualizar firmas de Defender" { Update-MpSignature | Out-Null }
+
+Invoke-Step "Activar protección en tiempo real" {
+    $realtime = Get-MpPreference | Select-Object -ExpandProperty DisableRealtimeMonitoring
+    if ($realtime -eq $true) {
+        Set-MpPreference -DisableRealtimeMonitoring $false
+        Write-Log "[*] Protección en tiempo real activada." $GREEN
+    } else {
+        Write-Log "[*] Protección en tiempo real ya activa." $YELLOW
+    }
+}
+
+Invoke-Step "Programar escaneo rápido diario" {
+    $taskName = "Windows Defender Daily Quick Scan"
+    if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+        $action  = New-ScheduledTaskAction -Execute "MpCmdRun.exe" -Argument "-Scan -ScanType 1"
+        $trigger = New-ScheduledTaskTrigger -Daily -At 03:00AM
+        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -User "SYSTEM" -RunLevel Highest | Out-Null
+        Write-Log "[*] Tarea de escaneo programada." $GREEN
+    } else {
+        Write-Log "[*] Tarea de escaneo ya existe." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 6. Deshabilitar protocolos inseguros
+# ─────────────────────────────────────────────
+Write-Log "[+] Deshabilitando SMBv1, LLMNR y NetBIOS..." $GREEN
+
+Invoke-Step "Deshabilitar SMBv1" {
+    if ((Get-SmbServerConfiguration).EnableSMB1Protocol -eq $true) {
+        Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force
+        Write-Log "[*] SMBv1 deshabilitado." $GREEN
+    } else {
+        Write-Log "[*] SMBv1 ya deshabilitado." $YELLOW
+    }
+}
+
+Invoke-Step "Deshabilitar LLMNR" {
+    $regPath = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient"
+    if (-not (Test-Path $regPath)) { New-Item -Path $regPath -Force | Out-Null }
+    $llmnr = Get-ItemProperty -Path $regPath -Name "EnableMulticast" -ErrorAction SilentlyContinue
+    if ($llmnr.EnableMulticast -ne 0) {
+        Set-ItemProperty -Path $regPath -Name "EnableMulticast" -Value 0 -Type DWord
+        Write-Log "[*] LLMNR deshabilitado." $GREEN
+    } else {
+        Write-Log "[*] LLMNR ya deshabilitado." $YELLOW
+    }
+}
+
+Invoke-Step "Deshabilitar NetBIOS en todas las interfaces" {
+    $interfaces = Get-WmiObject Win32_NetworkAdapterConfiguration | Where-Object { $_.IPEnabled -eq $true }
+    foreach ($iface in $interfaces) {
+        if ($iface.TcpipNetbiosOptions -ne 2) {
+            $iface.SetTcpipNetbios(2) | Out-Null
+            Write-Log "[*] NetBIOS deshabilitado en $($iface.Description)." $GREEN
+        } else {
+            Write-Log "[*] NetBIOS ya deshabilitado en $($iface.Description)." $YELLOW
+        }
+    }
+}
+
+# ─────────────────────────────────────────────
+# 7. Hardening de red TCP/IP
+# ─────────────────────────────────────────────
+Write-Log "[+] Aplicando protecciones de red TCP/IP..." $GREEN
+$tcpParams = @{
+    "SynAttackProtect"    = 1
+    "EnableICMPRedirect"  = 0
+    "DisableIPSourceRouting" = 2
+    "EnableDeadGWDetect"  = 0
+    "KeepAliveTime"       = 300000
+}
+foreach ($key in $tcpParams.Keys) {
+    Invoke-Step "Configurar $key = $($tcpParams[$key])" {
+        $current = Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters" `
+                   -Name $key -ErrorAction SilentlyContinue
+        if ($current.$key -ne $tcpParams[$key]) {
+            Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters" `
+                             -Name $key -Value $tcpParams[$key]
+            Write-Log "[*] $key = $($tcpParams[$key])." $GREEN
+        } else {
+            Write-Log "[*] $key ya correcto." $YELLOW
+        }
+    }
+}
+
+# ─────────────────────────────────────────────
+# 8. Hardening de protocolos TLS/SCHANNEL (NUEVO v3.0)
+#    Equivalente al hardening de cifrados SSH en Linux.
+#    Deshabilita TLS 1.0, TLS 1.1, SSL 2.0, SSL 3.0 y cifrados débiles.
+#    Habilita TLS 1.2 y TLS 1.3.
+# ─────────────────────────────────────────────
+Write-Log "[+] Aplicando hardening de protocolos TLS/SCHANNEL..." $GREEN
+
+$schannelBase = "HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL"
+
+# Protocolos a deshabilitar
+$disableProtocols = @("SSL 2.0", "SSL 3.0", "TLS 1.0", "TLS 1.1")
+foreach ($proto in $disableProtocols) {
+    Invoke-Step "Deshabilitar $proto (Client y Server)" {
+        foreach ($role in @("Client", "Server")) {
+            $path = "$schannelBase\Protocols\$proto\$role"
+            if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+            Set-ItemProperty -Path $path -Name "Enabled"            -Value 0 -Type DWord
+            Set-ItemProperty -Path $path -Name "DisabledByDefault"  -Value 1 -Type DWord
+            Write-Log "[*] $proto ($role) deshabilitado." $GREEN
+        }
+    }
+}
+
+# Protocolos a habilitar
+$enableProtocols = @("TLS 1.2", "TLS 1.3")
+foreach ($proto in $enableProtocols) {
+    Invoke-Step "Habilitar $proto (Client y Server)" {
+        foreach ($role in @("Client", "Server")) {
+            $path = "$schannelBase\Protocols\$proto\$role"
+            if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+            Set-ItemProperty -Path $path -Name "Enabled"           -Value 1 -Type DWord
+            Set-ItemProperty -Path $path -Name "DisabledByDefault" -Value 0 -Type DWord
+            Write-Log "[*] $proto ($role) habilitado." $GREEN
+        }
+    }
+}
+
+# Cifrados débiles: deshabilitar RC4, DES, 3DES, NULL
+$weakCiphers = @("RC4 128/128", "RC4 64/64", "RC4 56/56", "RC4 40/128",
+                 "DES 56/56", "Triple DES 168", "NULL")
+foreach ($cipher in $weakCiphers) {
+    Invoke-Step "Deshabilitar cifrado débil: $cipher" {
+        $path = "$schannelBase\Ciphers\$cipher"
+        if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+        Set-ItemProperty -Path $path -Name "Enabled" -Value 0 -Type DWord
+        Write-Log "[*] Cifrado $cipher deshabilitado." $GREEN
+    }
+}
+
+# Hashes débiles: deshabilitar MD5 y SHA-1 en SCHANNEL
+$weakHashes = @("MD5", "SHA")
+foreach ($hash in $weakHashes) {
+    Invoke-Step "Deshabilitar hash débil: $hash" {
+        $path = "$schannelBase\Hashes\$hash"
+        if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+        Set-ItemProperty -Path $path -Name "Enabled" -Value 0 -Type DWord
+        Write-Log "[*] Hash $hash deshabilitado." $GREEN
+    }
+}
+
+# Orden de suites de cifrado TLS modernas (solo AES-GCM y ChaCha20 donde aplique)
+Invoke-Step "Configurar orden de cipher suites TLS modernas" {
+    $modernSuites = @(
+        "TLS_AES_256_GCM_SHA384",
+        "TLS_AES_128_GCM_SHA256",
+        "TLS_CHACHA20_POLY1305_SHA256",
+        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+        "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+        "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+    )
+    $suiteString = $modernSuites -join ","
+    $path = "HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002"
+    if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+    Set-ItemProperty -Path $path -Name "Functions" -Value $suiteString
+    Write-Log "[*] Cipher suites TLS configuradas a algoritmos modernos." $GREEN
+}
+
+Write-Log "[+] Hardening TLS/SCHANNEL completado." $GREEN
+
+# ─────────────────────────────────────────────
+# 9. Auditoría básica
+# ─────────────────────────────────────────────
+Write-Log "[+] Configurando políticas de auditoría..." $GREEN
+$auditCategories = @("Logon", "Account Logon", "Security Group Management")
+foreach ($cat in $auditCategories) {
+    Invoke-Step "Activar auditoría para: $cat" {
+        auditpol /set /subcategory:"$cat" /success:enable /failure:enable | Out-Null
+        Write-Log "[*] Auditoría activada para $cat." $GREEN
+    }
+}
+
+# ─────────────────────────────────────────────
+# 10. UAC
+# ─────────────────────────────────────────────
+Write-Log "[+] Asegurando UAC..." $GREEN
+Invoke-Step "Activar UAC con nivel de consentimiento admin" {
+    $uacPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+    $uac = Get-ItemProperty -Path $uacPath -Name "EnableLUA" -ErrorAction SilentlyContinue
+    if ($uac.EnableLUA -ne 1) {
+        Set-ItemProperty -Path $uacPath -Name "EnableLUA"                    -Value 1
+        Set-ItemProperty -Path $uacPath -Name "ConsentPromptBehaviorAdmin"   -Value 2
+        Write-Log "[*] UAC activado." $GREEN
+    } else {
+        Write-Log "[*] UAC ya activado." $YELLOW
+    }
+}
+
+# ─────────────────────────────────────────────
+# 11. Gestión de usuarios privilegiados (NUEVO v3.0)
+#     - Informe de administradores locales
+#     - Auditoría extendida de uso de privilegios
+#     - Desactivación de la cuenta Administrator por defecto
+# ─────────────────────────────────────────────
+Write-Log "[+] Auditando usuarios con privilegios de administrador..." $GREEN
+
+Invoke-Step "Listar miembros del grupo Administrators" {
+    Write-Log "[*] Miembros actuales del grupo Administrators:" $YELLOW
+    $admins = Get-LocalGroupMember -Group "Administrators" -ErrorAction SilentlyContinue
+    foreach ($admin in $admins) {
+        Write-Log "    - $($admin.Name) [$($admin.PrincipalSource)]" $YELLOW
+        "$($admin.Name) [$($admin.PrincipalSource)]" | Out-File -FilePath $LOGFILE -Append
+    }
+}
+
+Invoke-Step "Deshabilitar cuenta Administrator integrada si está activa" {
+    $builtinAdmin = Get-LocalUser -Name "Administrator" -ErrorAction SilentlyContinue
+    if ($builtinAdmin -and $builtinAdmin.Enabled) {
+        Disable-LocalUser -Name "Administrator"
+        Write-Log "[*] Cuenta Administrator integrada deshabilitada." $GREEN
+    } else {
+        Write-Log "[*] Cuenta Administrator ya deshabilitada o no existe." $YELLOW
+    }
+}
+
+Invoke-Step "Activar auditoría extendida de uso de privilegios" {
+    # Privilege Use: registrar elevaciones de privilegio exitosas y fallidas
+    auditpol /set /subcategory:"Sensitive Privilege Use"    /success:enable /failure:enable | Out-Null
+    auditpol /set /subcategory:"Non Sensitive Privilege Use" /success:enable /failure:enable | Out-Null
+    # Process Tracking: registrar creación de procesos (detecta ejecuciones sospechosas)
+    auditpol /set /subcategory:"Process Creation"  /success:enable /failure:enable | Out-Null
+    auditpol /set /subcategory:"Process Termination" /success:enable | Out-Null
+    # Account Management
+    auditpol /set /subcategory:"User Account Management"  /success:enable /failure:enable | Out-Null
+    auditpol /set /subcategory:"Computer Account Management" /success:enable /failure:enable | Out-Null
+    Write-Log "[*] Auditoría extendida de privilegios y procesos activada." $GREEN
+}
+
+Invoke-Step "Configurar tamaño máximo del Event Log de Seguridad (512 MB)" {
+    $secLogPath = "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Security"
+    if (Test-Path $secLogPath) {
+        Set-ItemProperty -Path $secLogPath -Name "MaxSize" -Value 536870912  # 512 MB en bytes
+        Write-Log "[*] Event Log de Seguridad configurado a 512 MB." $GREEN
+    }
+}
+
+# ─────────────────────────────────────────────
+# Finalización
+# ─────────────────────────────────────────────
+$ROLLBACK_NEEDED = $false
+
+Write-Log "" $GREEN
+Write-Log "══════════════════════════════════════════════════" $GREEN
+if ($DryRun) {
+    Write-Log "[DRY-RUN] Simulación completada. Ningún cambio fue aplicado." $CYAN
+    Write-Log "          Ejecuta sin -DryRun para aplicar el hardening." $CYAN
+} else {
+    Write-Log "[+] Hardening v3.0 completado. Sistema securizado y optimizado." $GREEN
+    Write-Log "[*] Log disponible en:    $LOGFILE" $YELLOW
+    Write-Log "[*] Backups guardados en: $backupDir" $YELLOW
+    Write-Log "[!] RECOMENDADO: Reiniciar el sistema para aplicar cambios TLS/SCHANNEL." $YELLOW
+    Write-Log "[!] Nota: Este script no realizará un reinicio automático. Gestiona el reinicio desde Ansible usando el módulo ansible.windows.win_reboot si es necesario." $YELLOW
+}
+Write-Log "══════════════════════════════════════════════════" $GREEN
+
+if (-not $DryRun) {
+    Read-Host "Presiona Enter para salir"
+}
+</file>
+
+<file path="scripts/ruby/example.rb">
+#!/usr/bin/env ruby
+
+puts "¡Hola desde Ruby!"
+
+# Ejemplo de clase
+class Saludador
+  def initialize(nombre)
+    @nombre = nombre
+  end
+
+  def saludar
+    puts "Hola, #{@nombre}!"
+  end
+end
+
+Saludador.new("Mundo").saludar
+
+# Ejemplo de array y each
+[1, 2, 3, 4].each do |num|
+  puts "Número: #{num}"
+end
+</file>
+
+<file path="scripts/vagrant/configure-winrm.ps1">
+# scripts/vagrant/configure-winrm.ps1
+<#
+	ADVERTENCIA: Este script solo debe usarse en entornos de desarrollo locales (Vagrant).
+
+	- Contiene configuraciones inseguras (ej. `AllowUnencrypted = $true`) y credenciales de ejemplo en
+		texto plano. NO EJECUTAR en servidores de staging o producción.
+	- Para entornos reales, configure WinRM con HTTPS, certificados válidos y credenciales seguras.
+	- El reinicio, apertura de puertos y creación de usuarios deben revisarse por el equipo de seguridad.
+
+	Uso recomendado: ejecutar únicamente en la VM de Vagrant creada para pruebas y desarrollo.
+	Mantener este archivo fuera de entornos con datos sensibles.
+#>
+
+Write-Host "Configurando WinRM (SOLO para Vagrant/development)..."
+
+# Habilitar autenticación básica (solo para Vagrant/development)
+Set-Item WSMan:\localhost\Service\Auth\Basic $true
+
+# Configurar para permitir credenciales no cifradas (solo para pruebas locales)
+# RIESGO: esto transmite credenciales en texto claro. No usar en entornos expuestos.
+Set-Item WSMan:\localhost\Service\AllowUnencrypted $true
+
+# Crear usuario admin adicional de ejemplo (NO usar en producción)
+net user admin "P@ssw0rd" /add /Y
+net localgroup Administrators admin /add
+
+# Abrir puerto 5985 en firewall (WinRM HTTP)
+New-NetFirewallRule -DisplayName "WinRM HTTP" -Direction Inbound -LocalPort 5985 -Protocol TCP -Action Allow
+
+Write-Host "WinRM configurado para Vagrant. No usar estas configuraciones en producción."
+</file>
+
+<file path="Vagrantfile">
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+  # -----------------------------
+  # Máquina Linux (Ubuntu 22.04)
+  # -----------------------------
+  config.vm.define "linux" do |linux|
+    linux.vm.box = "ubuntu/jammy64"
+    linux.vm.hostname = "linux-test"
+    linux.vm.network "private_network", ip: "192.168.56.10"
+
+    linux.vm.provider "virtualbox" do |vb|
+      vb.memory = "1024"
+      vb.cpus = 1
+      vb.name = "ansible-linux-test"
+    end
+
+    # Configurar clave SSH de Vagrant para acceso sin contraseña
+    linux.ssh.insert_key = false
+    linux.vm.provision "file", source: "~/.vagrant.d/insecure_private_key", destination: "/home/vagrant/.ssh/id_rsa"
+    linux.vm.provision "shell", inline: <<-SHELL
+      chmod 600 /home/vagrant/.ssh/id_rsa
+      # Opcional: instalar python3 (ya viene por defecto en Ubuntu)
+    SHELL
+  end
+
+  # -----------------------------
+  # Máquina Windows (Server 2019)
+  # -----------------------------
+  config.vm.define "windows" do |windows|
+    windows.vm.box = "gusztavvargadr/windows-server-2019-standard"
+    windows.vm.hostname = "windows-test"
+    windows.vm.network "private_network", ip: "192.168.56.20"
+    windows.vm.boot_timeout = 600   # 10 minutos (el default es 300)
+    windows.vm.provider "virtualbox" do |vb|
+      vb.memory = "3072"
+      vb.cpus = 2
+      vb.name = "ansible-windows-test"
+      vb.gui = false
+    end
+
+    # Configurar WinRM para que Ansible pueda conectarse
+    windows.vm.communicator = "winrm"
+    windows.winrm.username = "vagrant"
+    windows.winrm.password = "vagrant"
+
+    # Ejecutar script de configuración inicial
+    windows.vm.provision "shell", path: "scripts/vagrant/configure-winrm.ps1"
+  end
+end
+</file>
+
+<file path="README.md">
+# 🚀 Ansible Multilang Automation
+
+Este repositorio muestra mi capacidad para combinar **Ansible** con múltiples lenguajes de programación en proyectos de automatización y administración de sistemas. Incluye ejemplos prácticos de hardening, monitorización, backups y chequeo de servicios usando **Bash**, **PowerShell**, **Java**, **Go**, **Ruby** y un dashboard web ligero.
+
+## 📂 Estructura del proyecto
+.
+├── ansible/ # Automatización con Ansible
+│ ├── ansible.cfg # Configuración global
+│ ├── group_vars/ # Variables por grupo
+│ ├── inventory/ # Inventarios por entorno (production, staging)
+│ ├── playbooks/ # Playbooks principales
+│ └── roles/ # Roles reutilizables
+│   ├── common/ # Tareas comunes (actualización, paquetes básicos)
+│   ├── hardening_linux/ # Hardening para Linux (ejecuta script Bash)
+│   └── hardening_windows/ # Hardening para Windows (ejecuta script PowerShell)
+├── dashboard/ # Dashboard web estático para monitorización
+│ ├── index.html
+│ ├── style.css
+│ └── script.js
+├── scripts/ # Scripts auxiliares en varios lenguajes
+│ ├── bash/
+│ │ ├── backup.sh # Backup incremental con rsync
+│ │ └── fortress_hardening.sh # Hardening para Linux (heredado)
+│ ├── powershell/
+│ │ ├── Check-Services.ps1 # Comprueba servicios críticos en Windows
+│ │ └── fortress_hardening.ps1 # Hardening para Windows
+│ ├── java/
+│ │ └── HealthChecker.java # Chequea disponibilidad de servicios HTTP
+│ ├── go/
+│ │ └── example.go # Ejemplo básico en Go
+│ └── ruby/
+│   └── example.rb # Ejemplo básico en Ruby
+├── .gitignore
+├── LICENSE
+└── README.md
+
+## 🛠️ Tecnologías utilizadas
+
+| Categoría          | Tecnologías                                                                 |
+|--------------------|-----------------------------------------------------------------------------|
+| Orquestación       | Ansible                                                                     |
+| Scripting          | Bash, PowerShell, Java, Go, Ruby                                            |
+| Frontend           | HTML5, CSS3, JavaScript (ES6)                                               |
+| Control de versiones | Git                                                                        |
+
+## 🚦 Cómo usar
+
+### Requisitos previos
+- Ansible instalado (versión 2.9 o superior) en la máquina de control.
+- Acceso SSH configurado a los servidores Linux (con clave privada).
+- Acceso WinRM configurado a los servidores Windows.
+- Para ejecutar los scripts de forma independiente, necesitas los intérpretes correspondientes (bash, PowerShell, Java, Go, Ruby) instalados en tu sistema.
+
+### Ejecutar los playbooks de Ansible
+Desde la raíz del repositorio, puedes lanzar la automatización completa para el entorno de producción o staging. El playbook principal (`site.yml`) aplica primero el rol común a todos los servidores y luego los roles de hardening específicos según el sistema operativo.
+
+- Para producción, utiliza el inventario situado en `ansible/inventory/production/hosts`.
+- Para staging, utiliza el inventario en `ansible/inventory/staging/hosts`.
+
+El proceso mostrará por pantalla los resultados de cada tarea, incluyendo la salida de los scripts de hardening.
+
+### Probar scripts individuales
+Cada script puede ejecutarse de forma independiente para comprobar su funcionamiento o para usarlo fuera del flujo de Ansible:
+
+- **Bash**: Los scripts de Bash (`backup.sh` y `fortress_hardening.sh`) están diseñados para entornos Linux. Deben ejecutarse con el intérprete de Bash y, en el caso del hardening, con permisos de superusuario.
+- **PowerShell**: Los scripts de PowerShell (`Check-Services.ps1` y `fortress_hardening.ps1`) requieren una máquina Windows y deben ejecutarse en una sesión con privilegios de administrador. El script de hardening aplica configuraciones de seguridad que pueden requerir un reinicio posterior.
+- **Java**: El programa `HealthChecker.java` debe compilarse primero con `javac` y luego ejecutarse con la máquina virtual de Java. Realiza peticiones HTTP a los puertos 80 y 443 de localhost e informa del código de respuesta.
+- **Go**: El ejemplo en Go (`example.go`) se puede ejecutar directamente con el comando `go run` o compilarse para obtener un binario. Muestra un saludo y algunos ejemplos de manejo de datos.
+- **Ruby**: El script de Ruby (`example.rb`) se ejecuta con el intérprete de Ruby y muestra un saludo simple junto con un iterador.
+
+### Dashboard
+El dashboard es una interfaz web estática que simula el estado de varios servidores. Simplemente abre el archivo `dashboard/index.html` en cualquier navegador moderno. La tabla se genera dinámicamente con JavaScript y muestra nombres de servidor, direcciones IP, servicios y su estado (activo/inactivo) junto con la fecha del último chequeo. Puedes modificar los datos de ejemplo directamente en `dashboard/script.js` para adaptarlos a tu entorno.
+
+## 📌 Ejemplos destacados
+
+- **Hardening automático**: Los roles `hardening_linux` y `hardening_windows` aplican configuraciones de seguridad mediante los scripts `fortress_hardening.sh` y `fortress_hardening.ps1` (heredados de mi proyecto anterior). Estos scripts actualizan el sistema, configuran el firewall, refuerzan el acceso remoto, instalan herramientas de protección (Fail2Ban, ClamAV, etc.) y establecen políticas de bloqueo de cuentas.
+- **Chequeo de salud en Java**: `HealthChecker.java` es una utilidad sencilla que verifica si los servicios web de una máquina están respondiendo correctamente.
+- **Backup con Bash**: `backup.sh` realiza copias de seguridad incrementales utilizando `rsync`, ideal para servidores Linux.
+- **Monitorización de servicios Windows**: `Check-Services.ps1` consulta el estado de servicios críticos como IIS o SQL Server, mostrando si están en ejecución o detenidos.
+- **Dashboard web**: Interfaz ligera que permite visualizar de un vistazo el estado de los servidores, pensada para integrarse con sistemas de monitorización reales.
+
+## 🤝 Contribuciones
+
+Las sugerencias y mejoras son bienvenidas. Si encuentras algún error o tienes ideas para nuevos ejemplos, abre un issue o envía un pull request.
+
+## 📄 Licencia
+
+MIT © Alejandro González Santana
+</file>
+
+</files>

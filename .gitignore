@@ -4,4 +4,4 @@ __pycache__/
 *.retry
 inventory/production/group_vars/all/vault.yml
 inventory/staging/group_vars/all/vault.yml
-.DS_Store
+.DS_Storerepomix-output.xml

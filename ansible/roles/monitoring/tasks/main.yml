@@ -1,0 +1,43 @@
+---
+- name: Desplegar fortress_monitor.sh en Linux
+  ansible.builtin.copy:
+    src: scripts/bash/fortress_monitor.sh
+    dest: /usr/local/bin/fortress_monitor.sh
+    mode: '0755'
+  when: ansible_system == "Linux"
+  become: yes
+  become_method: sudo
+
+- name: Crear cron job para monitorización en Linux
+  ansible.builtin.cron:
+    name: "Fortress Monitor - hourly check"
+    minute: "0"
+    hour: "*"
+    job: "/usr/local/bin/fortress_monitor.sh >> /var/log/fortress_monitor.log 2>&1"
+    user: "root"
+  when: ansible_system == "Linux"
+  become: yes
+  become_method: sudo
+
+- name: Desplegar fortress_monitor.ps1 en Windows
+  ansible.windows.win_copy:
+    src: scripts/powershell/fortress_monitor.ps1
+    dest: C:\Scripts\fortress_monitor.ps1
+  when: ansible_os_family == "Windows"
+
+- name: Crear tarea programada para monitorización en Windows
+  ansible.windows.win_scheduled_task:
+    name: "Fortress Monitor"
+    description: "Fortress Monitoring - Hourly system metrics check"
+    actions:
+      - path: "powershell.exe"
+        arguments: "-ExecutionPolicy Bypass -File C:\\Scripts\\fortress_monitor.ps1"
+    triggers:
+      - type: time
+        at: "00:00"
+        frequency: hourly
+    enabled: yes
+    state: present
+    logon_type: service_account
+    username: "SYSTEM"
+  when: ansible_os_family == "Windows"

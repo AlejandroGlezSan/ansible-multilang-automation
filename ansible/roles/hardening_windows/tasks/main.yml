@@ -12,6 +12,12 @@
   ansible.builtin.debug:
     var: resultado_win.stdout_lines
 
+- name: Reiniciar si el hardening aplicó cambios en TLS/SCHANNEL
+  ansible.windows.win_reboot:
+    reboot_timeout: 600
+    reason: "Fortress Hardening: reinicio necesario para aplicar cambios TLS/SCHANNEL"
+  when: "'Hardening v3.0 completado' in (resultado_win.stdout_lines | default([]))"
+
 - name: Limpiar script
   ansible.windows.win_file:
     path: C:\Temp\fortress_hardening.ps1

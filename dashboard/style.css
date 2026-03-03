@@ -35,3 +35,33 @@ tr:hover {
     color: red;
     font-weight: bold;
 }
+.status-ok {
+    background-color: #90EE90;
+    color: #003300;
+    font-weight: bold;
+}
+.status-warn {
+    background-color: #FFD700;
+    color: #663300;
+    font-weight: bold;
+}
+.status-crit {
+    background-color: #FF6B6B;
+    color: white;
+    font-weight: bold;
+}
+.metric-ok {
+    background-color: #E8F8E8;
+    color: #003300;
+    font-weight: bold;
+}
+.metric-warn {
+    background-color: #FFF8DC;
+    color: #663300;
+    font-weight: bold;
+}
+.metric-crit {
+    background-color: #FFE4E4;
+    color: #990000;
+    font-weight: bold;
+}

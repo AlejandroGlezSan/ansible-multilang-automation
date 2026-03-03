@@ -13,3 +13,8 @@
   hosts: windows
   roles:
     - hardening_windows
+
+- name: Desplegar monitorización en todos los servidores
+  hosts: all
+  roles:
+    - monitoring
